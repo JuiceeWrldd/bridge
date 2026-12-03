@@ -173,6 +173,16 @@ def make_handler(app):
                     return self._send(400, {"error": "No hay canciones para pasar"})
                 app.job = jobs.start_create(app.tidal, pls)
                 return self._send(200, {"ok": True})
+            if path == "/api/borrar":
+                if busy:
+                    return self._send(409, {"error": "Ya hay un proceso en curso"})
+                destino = tidal_mod.playlist_id_from_text(str(body.get("destino") or ""))
+                items = [{"id": str(it.get("id")), "item_id": str(it.get("item_id"))}
+                         for it in body.get("items", []) if it.get("id") and it.get("item_id")]
+                if not destino or not items:
+                    return self._send(400, {"error": "No hay canciones para quitar"})
+                app.job = jobs.start_remove(app.tidal, destino, str(body.get("nombre") or "la playlist"), items)
+                return self._send(200, {"ok": True})
             if path == "/api/desvincular":
                 storage.remove_link(str(body.get("spotify_id") or ""))
                 return self._send(200, {"ok": True})

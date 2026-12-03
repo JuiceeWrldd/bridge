@@ -168,18 +168,39 @@ class Tidal(OAuthClient):
         resp = self._call("GET", "/playlists/%s" % playlist_id, params={"countryCode": self.country}) or {}
         return ((resp.get("data") or {}).get("attributes") or {}).get("name") or ""
 
-    def playlist_track_ids(self, playlist_id):
-        """Ids de las canciones que ya tiene una playlist de Tidal (recorre todas las páginas)."""
-        ids = []
+    def playlist_items(self, playlist_id):
+        """Canciones de una playlist de Tidal, en orden: [{"id": id de la canción, "item_id": id de la posición}].
+        El item_id es lo que Tidal pide para borrar una canción de la playlist."""
+        items = []
         path, params = "/playlists/%s/relationships/items" % playlist_id, {"countryCode": self.country}
         seen_pages = 0
         while path and seen_pages < 500:
             resp = self._call("GET", path, params=params) or {}
-            ids.extend(str(d["id"]) for d in (resp.get("data") or []) if d.get("type") == "tracks")
+            for d in resp.get("data") or []:
+                if d.get("type") == "tracks":
+                    items.append({"id": str(d["id"]), "item_id": (d.get("meta") or {}).get("itemId")})
             nxt = (resp.get("links") or {}).get("next")
             path, params = (nxt, None) if nxt else (None, None)
             seen_pages += 1
-        return ids
+        return items
+
+    def playlist_track_ids(self, playlist_id):
+        return [it["id"] for it in self.playlist_items(playlist_id)]
+
+    def remove_items(self, playlist_id, items, on_progress=None):
+        """Quita canciones de una playlist. items: [{"id", "item_id"}]."""
+        done = 0
+        for i in range(0, len(items), ADD_BATCH):
+            chunk = items[i:i + ADD_BATCH]
+            body = {"data": [{"id": str(it["id"]), "type": "tracks", "meta": {"itemId": it["item_id"]}}
+                             for it in chunk]}
+            self._call("DELETE", "/playlists/%s/relationships/items" % playlist_id,
+                       params={"countryCode": self.country}, body=body,
+                       idempotent_key=str(uuid.uuid4()))
+            done += len(chunk)
+            if on_progress:
+                on_progress(done)
+        return done
 
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")

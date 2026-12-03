@@ -85,7 +85,7 @@ Cada vez que pasas una playlist, Bridge recuerda a cuál de Tidal corresponde (e
 
 ¿Ya tenías una playlist en Tidal (por ejemplo, una que pasaste antes de esta versión)? En la revisión elige **Agregar a una playlist que ya tengo en Tidal** y pega su enlace (en Tidal: Compartir → Copiar enlace). Desde ahí queda vinculada.
 
-Por ahora sincronizar solo **agrega**: si borras una canción en Spotify, no se borra en Tidal.
+**Quitar las que borraste en Spotify:** al analizar una playlist vinculada, si en Tidal hay canciones que ya no están en Spotify aparece el botón **Ver las que ya no están en Spotify (N)**. Ahí marcas cuáles quitar y pulsas **Quitar seleccionadas de Tidal**; Bridge pide confirmación antes de quitar nada. Esto es aparte de **Pasar a Tidal**: pasar nunca borra.
 
 ## Límites conocidos
 

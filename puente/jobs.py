@@ -143,8 +143,10 @@ def _check_link(pid, name, tidal, items, job):
     link = storage.load_links().get(pid)
     if not link:
         return None
+    tidal_items = []
     try:
-        existing = set(tidal.playlist_track_ids(link["tidal_id"]))
+        tidal_items = tidal.playlist_items(link["tidal_id"])
+        existing = {it["id"] for it in tidal_items}
     except ApiError as e:
         if e.status == 404:
             storage.remove_link(pid)
@@ -155,7 +157,30 @@ def _check_link(pid, name, tidal, items, job):
     for x in items:
         x["ya_en_tidal"] = bool(x.get("tidal")) and str(x["tidal"]["id"]) in existing
     return {"tidal_id": link["tidal_id"], "nombre": link.get("nombre") or name,
-            "url": "https://tidal.com/playlist/%s" % link["tidal_id"]}
+            "url": "https://tidal.com/playlist/%s" % link["tidal_id"],
+            "sobrantes": _leftovers(tidal, tidal_items, items, job)}
+
+
+def _leftovers(tidal, tidal_items, items, job):
+    """Canciones que están en la playlist de Tidal pero ya no en la de Spotify."""
+    en_spotify = {str(x["tidal"]["id"]) for x in items if x.get("tidal")}
+    sobran = [it for it in tidal_items if it["id"] not in en_spotify]
+    if not sobran:
+        return []
+    info = {}
+    ids = sorted({it["id"] for it in sobran})
+    try:
+        info = {t["id"]: t for t in tidal.tracks_by_id(ids)}
+    except ApiError as e:
+        job.msg("  No pude leer los nombres de las canciones sobrantes (%s)" % str(e)[:150])
+    out = []
+    for n, it in enumerate(sobran):
+        t = info.get(it["id"]) or {}
+        out.append({"id": it["id"], "item_id": it["item_id"], "titulo": t.get("titulo") or "(canción %s)" % it["id"],
+                    "version": t.get("version", ""), "artistas": t.get("artistas", []),
+                    "duracion": t.get("duracion", 0), "borrable": bool(it["item_id"])})
+    job.msg("  %d canción(es) están en Tidal pero ya no en Spotify" % len(out))
+    return out
 
 
 def _key(t):
@@ -233,6 +258,30 @@ def _match_one(src, n, tidal, cache, by_isrc, memo, job):
     memo[key] = item
     job.hechas += 1
     return item
+
+
+# ------------------------------------------------------------------ borrar
+def start_remove(tidal, destino, nombre, items):
+    """Quita de una playlist de Tidal las canciones elegidas (solo si siguen ahí)."""
+    job = Job("borrar")
+
+    def work(job):
+        job.fase = "Quitando canciones de «%s» en Tidal" % nombre
+        actuales = {it["item_id"] for it in tidal.playlist_items(destino) if it["item_id"]}
+        validos = [it for it in items if it["item_id"] in actuales]
+        if len(validos) < len(items):
+            job.msg("%d ya no estaban en la playlist; se omiten." % (len(items) - len(validos)))
+        job.total = len(validos)
+
+        def prog(done):
+            job.hechas = done
+        tidal.remove_items(destino, validos, on_progress=prog)
+        job.msg("✓ %d canción(es) quitadas de «%s»" % (len(validos), nombre))
+        job.resultado = {"borradas": len(validos), "nombre": nombre, "destino": destino,
+                         "item_ids": [it["item_id"] for it in validos],
+                         "url": "https://tidal.com/playlist/%s" % destino}
+
+    return _run(job, work)
 
 
 # ------------------------------------------------------------------ crear
