@@ -31,13 +31,20 @@ VERSION_TAGS = {
 
 
 def strip_accents(s):
-    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+    """Quita tildes de letras latinas (canción -> cancion). Las de otros alfabetos se dejan
+    intactas: separar 'が' o '봄' en partes cambiaría la palabra y Tidal no la encontraría."""
+    out = []
+    for ch in s:
+        base = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
+        out.append(base if base.isascii() else unicodedata.normalize("NFKC", ch))
+    return "".join(out)
 
 
 def norm(s):
     s = strip_accents((s or "").lower())
     s = s.replace("&", " and ").replace("’", "'")
-    s = re.sub(r"[^a-z0-9' ]+", " ", s)
+    # conserva letras de cualquier idioma (japonés, coreano, ruso...), no solo a-z
+    s = re.sub(r"[^\w' ]+|_", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -151,19 +158,9 @@ def classify_search(src, candidates):
     return ROJO, best, best_score, (best_reasons or []) + ["El mejor resultado no es confiable"]
 
 
-def _q(text):
-    """Limpia texto para buscar sin borrar letras de otros idiomas (japonés, coreano, ruso...)."""
-    return re.sub(r"\s+", " ", re.sub(r"[^\w' ]+", " ", (text or "").lower())).strip()
-
-
 def search_queries(src):
-    title = base_title(src["titulo"])
-    if not title:  # p. ej. títulos en japonés o coreano: norm() los deja vacíos
-        t = re.sub(r"[\(\[].*?[\)\]]", " ", src["titulo"] or "").split(" - ")[0]
-        title = _q(t) or _q(src["titulo"])
+    title = base_title(src["titulo"]) or norm(src["titulo"])  # título solo entre paréntesis
     artist = norm(src["artistas"][0]) if src["artistas"] else ""
-    if not artist and src["artistas"]:
-        artist = _q(src["artistas"][0])
     queries = []
     if artist:
         queries.append("%s %s" % (artist, title))
