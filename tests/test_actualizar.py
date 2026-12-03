@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -266,12 +267,20 @@ class TestActualizarTodas(Base):
         self.vincular("p2", "D2", "Dos")
         u = [cancion("Uno", ["Artista"], "s1", isrc="USAAA0000001")]
         destino = Destino("Tidal", CAT, {"D1": [], "D2": []})
+        # start_update_all lanza el hilo antes de devolver el trabajo: al_agregar puede llegar antes
+        # de que el test tenga la referencia. Por eso espera a que el test la guarde y avise.
         caja = {}
-        destino.al_agregar = lambda pid: setattr(caja["job"], "cancelar", True)  # cancela tras la primera
+        guardado = threading.Event()
+
+        def cancelar_tras_la_primera(pid):
+            self.assertTrue(guardado.wait(10), "el test no alcanzó a guardar el trabajo")
+            caja["job"].cancelar = True
+        destino.al_agregar = cancelar_tras_la_primera
 
         nombres = {"p1": "Uno", "p2": "Dos"}
         job = jobs.start_update_all("s2t", Origen("Spotify", {"p1": u, "p2": u}), destino, nombres)
         caja["job"] = job
+        guardado.set()
         esperar(job)
         self.assertEqual(job.estado, "cancelado")
         snap = job.snapshot()
