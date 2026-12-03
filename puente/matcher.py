@@ -157,6 +157,10 @@ def search_queries(src):
     queries = []
     if artist:
         queries.append("%s %s" % (artist, title))
+    # "A Dormir Juntitos - Liz featuring Eddy Herrera": prueba también con los artistas del título
+    m = re.search(r"[-(\[]\s*([^()\[\]-]+?)\s+(?:featuring|feat\.?|ft\.?)\s+", src["titulo"], flags=re.I)
+    if m and norm(m.group(1)) and norm(m.group(1)) != artist:
+        queries.append("%s %s" % (norm(m.group(1)), title))
     queries.append(title)
     # si el título original tenía info de versión (live, remix), inclúyela
     if version_tags(src["titulo"]):

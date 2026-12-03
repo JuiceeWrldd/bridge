@@ -19,6 +19,7 @@ class Job:
         self.resultado = None
         self.error = None
         self.cancelar = False
+        self.busqueda_fallas = 0
         self.inicio = time.time()
         self.lock = threading.Lock()
 
@@ -152,20 +153,33 @@ def _match_one(src, n, tidal, cache, by_isrc, memo, job):
                     motivos=["Coincidencia exacta por código ISRC"])
     else:
         best = None
+        fallo = False
         for q in matcher.search_queries(src):
-            try:
-                cands = tidal.search(q)
-            except ApiError as e:
-                if e.status == 404:
+            if job.busqueda_fallas >= 3:
+                cands = []  # la búsqueda de Tidal no está respondiendo: solo se usa ISRC
+            else:
+                try:
+                    cands = tidal.search(q)
+                    job.busqueda_fallas = 0
+                except ApiError as e:
+                    if e.status in (401, 403, 429) or e.status >= 500 or e.status == 0:
+                        raise
                     cands = []
-                else:
-                    raise
+                    fallo = True
+                    job.busqueda_fallas += 1
+                    if job.busqueda_fallas == 1:
+                        job.msg("Aviso: la búsqueda por texto de Tidal falló (%s). "
+                                "Esas canciones quedan en rojo; las de ISRC siguen bien." % str(e)[:300])
+                    if job.busqueda_fallas == 3:
+                        job.msg("La búsqueda por texto falló 3 veces seguidas; sigo solo con ISRC.")
             color, cand, sc, reasons = matcher.classify_search(src, cands)
             if best is None or sc > best[2]:
                 best = (color, cand, sc, reasons)
             if color == matcher.VERDE:
                 break
         color, cand, sc, reasons = best
+        if fallo and not cand:
+            reasons = ["La búsqueda por texto de Tidal dio error (ver registro del paso 3)"]
         if not src["isrc"]:
             reasons = ["Spotify no dio código ISRC"] + reasons
         item.update(color=color, tidal=cand, puntaje=round(sc, 2), motivos=reasons)

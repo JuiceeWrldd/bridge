@@ -85,19 +85,62 @@ class Tidal(OAuthClient):
         out.sort(key=lambda t: order.get(t["id"], 999))
         return out
 
+    # Formas de buscar. Desde 2026 Tidal usa GET /searchResults?filter[query]=...
+    # (la forma antigua con el texto en la ruta responde 400 INVALID_RESOURCE_ID).
+    # Se deja la antigua como respaldo y se recuerda la que funcione.
+    _SEARCH_VARIANTS = [
+        ("filtro", lambda q: q),
+        ("rel", lambda q: urllib.parse.quote(q, safe="")),
+    ]
+    _search_variant = None  # índice de la variante que funcionó
+
+    def _search_once(self, kind, value):
+        if kind == "filtro":
+            resp = self._call("GET", "/searchResults", params={
+                "filter[query]": value, "countryCode": self.country, "include": "tracks",
+            }) or {}
+            data = resp.get("data") or []
+            if isinstance(data, dict):
+                data = [data]
+            ids = []
+            for res in data:
+                rel = ((res.get("relationships") or {}).get("tracks") or {}).get("data") or []
+                ids.extend(d["id"] for d in rel if d.get("type") == "tracks")
+            if not ids:  # por si las canciones solo vienen en "included"
+                ids = [d["id"] for d in (resp.get("included") or []) if d.get("type") == "tracks"]
+            return ids
+        resp = self._call("GET", "/searchResults/%s/relationships/tracks" % value,
+                          params={"countryCode": self.country}) or {}
+        return [d["id"] for d in (resp.get("data") or []) if d.get("type") == "tracks"]
+
     def search(self, query, limit=8):
-        path = "/searchResults/%s/relationships/tracks" % urllib.parse.quote(query, safe="")
-        resp = self._call("GET", path, params={"countryCode": self.country}) or {}
-        ids = [d["id"] for d in (resp.get("data") or []) if d.get("type") == "tracks"][:limit]
-        return self.tracks_by_id(ids) if ids else []
+        order = list(range(len(self._SEARCH_VARIANTS)))
+        if self._search_variant is not None:
+            order.remove(self._search_variant)
+            order.insert(0, self._search_variant)
+        last_error = None
+        for i in order:
+            kind, enc = self._SEARCH_VARIANTS[i]
+            try:
+                ids = self._search_once(kind, enc(query))[:limit]
+            except http_util.ApiError as e:
+                if e.status == 404:
+                    self._search_variant = i
+                    return []  # sin resultados
+                if e.status in (400, 422):
+                    last_error = e
+                    continue
+                raise
+            self._search_variant = i
+            return self.tracks_by_id(ids) if ids else []
+        raise last_error
 
     # ---------- playlists ----------
     def create_playlist(self, name, description="", public=False):
-        body = {"data": {"type": "playlists", "attributes": {
-            "name": name[:200],
-            "description": (description or "")[:500],
-            "accessType": "PUBLIC" if public else "UNLISTED",
-        }}}
+        attrs = {"name": name[:200], "accessType": "PUBLIC" if public else "UNLISTED"}
+        if description:
+            attrs["description"] = description[:500]
+        body = {"data": {"type": "playlists", "attributes": attrs}}
         resp = self._call("POST", "/playlists", params={"countryCode": self.country},
                           body=body, idempotent_key=str(uuid.uuid4())) or {}
         return (resp.get("data") or {}).get("id")

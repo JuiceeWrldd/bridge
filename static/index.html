@@ -294,7 +294,7 @@ function aCrear(){
     return {
       nombre: document.querySelector(`.nombre-pl[data-p="${pi}"]`).value.trim() || p.nombre,
       publica: document.querySelector(`.publica-pl[data-p="${pi}"]`).checked,
-      descripcion: "Pasada desde Spotify con Puente",
+      descripcion: "",
       tidal_ids: ids,
     };
   }).filter(p => p && p.tidal_ids.length);
