@@ -6,7 +6,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import jobs, storage
+from . import __version__, jobs, storage
 from .http_util import ApiError
 from .spotify import Spotify
 from .tidal import Tidal
@@ -31,6 +31,7 @@ class App:
             return {"configurado": c.configured(), "conectado": c.connected(), "usuario": c.user() if c.connected() else None,
                     "redirect_uri": c.redirect_uri}
         return {
+            "version": __version__,
             "spotify": info(self.spotify),
             "tidal": info(self.tidal),
             "trabajo": self.job.snapshot(with_result=False) if self.job else None,
@@ -41,7 +42,7 @@ def make_handler(app):
     allowed_hosts = {"127.0.0.1:%d" % app.port, "localhost:%d" % app.port}
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "Puente/1.0"
+        server_version = "Bridge/" + __version__
 
         def log_message(self, fmt, *args):  # silencio en consola salvo errores
             pass
@@ -177,7 +178,7 @@ def main():
     app = App()
     httpd = ThreadingHTTPServer(("127.0.0.1", app.port), make_handler(app))
     url = "http://127.0.0.1:%d/" % app.port
-    print("Puente está corriendo en %s  (cierra esta ventana para apagarlo)" % url)
+    print("Bridge v%s está corriendo en %s  (cierra esta ventana para apagarlo)" % (__version__, url))
     threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()

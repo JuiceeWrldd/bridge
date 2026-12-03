@@ -151,9 +151,19 @@ def classify_search(src, candidates):
     return ROJO, best, best_score, (best_reasons or []) + ["El mejor resultado no es confiable"]
 
 
+def _q(text):
+    """Limpia texto para buscar sin borrar letras de otros idiomas (japonés, coreano, ruso...)."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w' ]+", " ", (text or "").lower())).strip()
+
+
 def search_queries(src):
     title = base_title(src["titulo"])
+    if not title:  # p. ej. títulos en japonés o coreano: norm() los deja vacíos
+        t = re.sub(r"[\(\[].*?[\)\]]", " ", src["titulo"] or "").split(" - ")[0]
+        title = _q(t) or _q(src["titulo"])
     artist = norm(src["artistas"][0]) if src["artistas"] else ""
+    if not artist and src["artistas"]:
+        artist = _q(src["artistas"][0])
     queries = []
     if artist:
         queries.append("%s %s" % (artist, title))

@@ -3,12 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puente · Spotify → Tidal</title>
+<title>Bridge · Spotify → Tidal</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23191919'/%3E%3Cpath d='M10 40 Q32 14 54 40' stroke='%23fff' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3Cpath d='M10 44h44M20 31v13M32 27v17M44 31v13' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<script>
+  // Tema: "claro", "oscuro" o "sistema" (sigue a Windows). Se recuerda en este navegador.
+  (function(){
+    let t = "sistema";
+    try { t = localStorage.getItem("bridge-tema") || "sistema"; } catch(e) {}
+    const oscuro = t === "oscuro" || (t === "sistema" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.tema = oscuro ? "oscuro" : "claro";
+  })();
+</script>
 <style>
   :root{
     --bg:#f5f3ee; --card:#fff; --ink:#191919; --muted:#6b6b6b; --line:#e4e0d8;
-    --accent:#1d1d1d; --verde:#1e8e4e; --amarillo:#c98a0b; --rojo:#d1433a;
+    --soft:#ece8df; --soft2:#faf9f6; --on-ink:#fff;
+    --verde:#1e8e4e; --amarillo:#b07806; --rojo:#c73b32;
     --verde-bg:#e7f5ec; --amarillo-bg:#fdf3dc; --rojo-bg:#fbe7e5;
+    --aviso-line:#f0d48a; --error-line:#f0b4ae; --error-ink:#8a1f18;
+    color-scheme: light;
+  }
+  [data-tema="oscuro"]{
+    --bg:#111214; --card:#1a1b1e; --ink:#ececec; --muted:#9c9ca3; --line:#2c2d31;
+    --soft:#26272b; --soft2:#151619; --on-ink:#111214;
+    --verde:#4cc38a; --amarillo:#e5b54a; --rojo:#f07167;
+    --verde-bg:#16301f; --amarillo-bg:#33280f; --rojo-bg:#3a1816;
+    --aviso-line:#5c4a1a; --error-line:#6b2723; --error-ink:#ffb4ad;
+    color-scheme: dark;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -18,27 +39,27 @@
   main{max-width:1100px;margin:auto;padding:8px 32px 60px}
   section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin:16px 0}
   h2{font-size:17px;margin:0 0 14px;display:flex;gap:10px;align-items:center}
-  h2 .num{width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:13px;display:inline-grid;place-items:center}
+  h2 .num{width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--on-ink);font-size:13px;display:inline-grid;place-items:center}
   .muted{color:var(--muted)} .small{font-size:13px}
-  button{font:inherit;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:9px;padding:8px 16px;cursor:pointer}
-  button.sec{background:#fff;color:var(--ink)}
+  button{font:inherit;border:1px solid var(--ink);background:var(--ink);color:var(--on-ink);border-radius:9px;padding:8px 16px;cursor:pointer}
+  button.sec{background:var(--card);color:var(--ink)}
   button:disabled{opacity:.4;cursor:not-allowed}
   .fila{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
   .servicios{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   .servicio{border:1px solid var(--line);border-radius:12px;padding:16px}
   .servicio h3{margin:0 0 4px;font-size:16px}
   .ok{color:var(--verde);font-weight:600} .no{color:var(--rojo);font-weight:600}
-  code{background:#f0ede6;padding:1px 6px;border-radius:5px;font-size:12.5px;word-break:break-all}
-  input[type=text]{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;min-width:240px}
+  code{background:var(--soft);padding:1px 6px;border-radius:5px;font-size:12.5px;word-break:break-all}
+  input[type=text]{font:inherit;background:var(--card);color:var(--ink);padding:7px 10px;border:1px solid var(--line);border-radius:8px;min-width:240px}
   .lista{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:12px}
   .pl{display:flex;gap:12px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line)}
   .pl:last-child{border-bottom:0}
-  .pl img,.pl .ph{width:40px;height:40px;border-radius:6px;object-fit:cover;background:#ece8df;flex:none}
+  .pl img,.pl .ph{width:40px;height:40px;border-radius:6px;object-fit:cover;background:var(--soft);flex:none}
   .pl.bloq{opacity:.5}
   .pl label{flex:1;cursor:pointer}
-  .barra{height:10px;background:#ece8df;border-radius:6px;overflow:hidden;margin:10px 0}
+  .barra{height:10px;background:var(--soft);border-radius:6px;overflow:hidden;margin:10px 0}
   .barra div{height:100%;background:var(--ink);width:0;transition:width .3s}
-  .log{font:12px/1.5 ui-monospace,Consolas,monospace;background:#faf9f6;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:160px;overflow:auto;white-space:pre-wrap}
+  .log{font:12px/1.5 ui-monospace,Consolas,monospace;background:var(--soft2);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:160px;overflow:auto;white-space:pre-wrap}
   .chip{display:inline-block;padding:2px 10px;border-radius:20px;font-size:13px;font-weight:600}
   .chip.verde{background:var(--verde-bg);color:var(--verde)}
   .chip.amarillo{background:var(--amarillo-bg);color:var(--amarillo)}
@@ -48,7 +69,7 @@
   details.revision summary::-webkit-details-marker{display:none}
   .cab{padding:0 16px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
   .filtros button{padding:4px 12px;font-size:13px}
-  .filtros button.act{background:var(--ink);color:#fff}
+  .filtros button.act{background:var(--ink);color:var(--on-ink)}
   table{width:100%;border-collapse:collapse;font-size:13.5px}
   td,th{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top;text-align:left}
   th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
@@ -59,15 +80,31 @@
   .motivo{font-size:12px;color:var(--muted)}
   .dur{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
   .oculto{display:none!important}
-  .aviso{background:#fdf3dc;border:1px solid #f0d48a;border-radius:10px;padding:10px 14px;font-size:13.5px}
-  .error{background:var(--rojo-bg);border:1px solid #f0b4ae;border-radius:10px;padding:10px 14px;color:#8a1f18}
+  .aviso{background:var(--amarillo-bg);border:1px solid var(--aviso-line);border-radius:10px;padding:10px 14px;font-size:13.5px}
+  .error{background:var(--rojo-bg);border:1px solid var(--error-line);border-radius:10px;padding:10px 14px;color:var(--error-ink)}
   a{color:var(--ink)}
+  body{transition:background .2s,color .2s}
+  input[type=checkbox]{accent-color:var(--ink)}
+  header .acciones{margin-left:auto;display:flex;gap:8px}
+  .icono{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:6px 12px;font-size:14px}
+  .icono:hover{border-color:var(--ink)}
+  footer{max-width:1100px;margin:auto;padding:0 32px 36px;color:var(--muted);font-size:13px;display:flex;gap:6px;flex-wrap:wrap}
+  footer a{color:var(--muted)}
+  dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);padding:26px 28px;max-width:480px;width:calc(100% - 32px)}
+  dialog::backdrop{background:rgba(0,0,0,.45)}
+  dialog h3{margin:0 0 4px;font-size:22px}
+  dialog ul{padding-left:18px;margin:10px 0} dialog li{margin:4px 0}
+  .version{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:1px 9px;margin-left:6px;vertical-align:middle}
   @media (max-width:760px){.servicios{grid-template-columns:1fr} header,main{padding-left:16px;padding-right:16px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Puente</h1><span class="ruta">Spotify → Tidal · todo corre en tu PC</span>
+  <h1>Bridge</h1><span class="ruta">Spotify → Tidal · todo corre en tu PC</span>
+  <div class="acciones">
+    <button class="icono" id="btn-tema" title="Cambiar tema"></button>
+    <button class="icono" id="btn-acerca">Acerca de</button>
+  </div>
 </header>
 <main>
 
@@ -120,6 +157,25 @@
 </section>
 
 </main>
+<footer>
+  <span>Bridge <span id="ver-pie"></span></span><span>·</span>
+  <span>Hecho por <a href="https://github.com/JuiceeWrldd" target="_blank" rel="noopener">JuiceeWrldd</a></span>
+</footer>
+
+<dialog id="acerca">
+  <h3>Bridge <span class="version" id="ver-acerca"></span></h3>
+  <p class="muted" style="margin-top:0">Pasa tus playlists de Spotify a Tidal desde tu propio PC.</p>
+  <ul>
+    <li><b>Privada:</b> corre solo en tu computador; no usa servidores de nadie.</li>
+    <li><b>Segura:</b> en Spotify solo lee; en Tidal solo crea playlists nuevas.</li>
+    <li><b>Precisa:</b> empareja por código ISRC y, si no hay, por título, artista y duración.</li>
+    <li>Tus sesiones y claves quedan solo en la carpeta de la app.</li>
+  </ul>
+  <p>Hecho por <a href="https://github.com/JuiceeWrldd" target="_blank" rel="noopener">JuiceeWrldd</a> ·
+     <a href="https://github.com/JuiceeWrldd/bridge" target="_blank" rel="noopener">Código en GitHub</a></p>
+  <p class="small muted">Usa las API oficiales de Spotify y TIDAL. No está afiliada a Spotify ni a TIDAL.</p>
+  <form method="dialog" style="text-align:right;margin:0"><button>Cerrar</button></form>
+</dialog>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -158,8 +214,8 @@ function pintaServicio(nombre, s, nota){
 
 async function cargarEstado(){
   estado = await api("/api/estado");
-  pintaServicio("spotify", estado.spotify, "Solo lectura: Puente nunca cambia nada en tu Spotify.");
-  pintaServicio("tidal", estado.tidal, "Puente solo crea playlists nuevas; no borra nada.");
+  pintaServicio("spotify", estado.spotify, "Solo lectura: Bridge nunca cambia nada en tu Spotify.");
+  pintaServicio("tidal", estado.tidal, "Bridge solo crea playlists nuevas; no borra nada.");
   const listos = estado.spotify.conectado && estado.tidal.conectado;
   show("#paso2", listos);
   if(listos && !playlists.length) cargarPlaylists();
@@ -329,7 +385,29 @@ $("#otra").onclick = () => { analisis = null; ["#paso3","#paso4","#paso5"].forEa
 
 function alerta(m){ $("#err-trabajo").innerHTML = `<div class="error">${esc(m)}</div>`; show("#paso3"); }
 
-cargarEstado().catch(e => document.querySelector("main").insertAdjacentHTML("afterbegin", `<div class="error">${esc(e.message)}</div>`));
+// ---------------- tema y acerca de
+const TEMAS = ["sistema", "claro", "oscuro"];
+const ETIQ = {sistema: "Tema: automático", claro: "Tema: claro", oscuro: "Tema: oscuro"};
+let tema = "sistema";
+try { tema = localStorage.getItem("bridge-tema") || "sistema"; } catch(e) {}
+const mq = matchMedia("(prefers-color-scheme: dark)");
+function aplicaTema(){
+  const oscuro = tema === "oscuro" || (tema === "sistema" && mq.matches);
+  document.documentElement.dataset.tema = oscuro ? "oscuro" : "claro";
+  $("#btn-tema").textContent = ETIQ[tema];
+}
+$("#btn-tema").onclick = () => {
+  tema = TEMAS[(TEMAS.indexOf(tema) + 1) % TEMAS.length];
+  try { localStorage.setItem("bridge-tema", tema); } catch(e) {}
+  aplicaTema();
+};
+mq.addEventListener("change", aplicaTema);
+aplicaTema();
+$("#btn-acerca").onclick = () => $("#acerca").showModal();
+
+cargarEstado().then(() => {
+  if(estado && estado.version){ $("#ver-pie").textContent = "v" + estado.version; $("#ver-acerca").textContent = "v" + estado.version; }
+}).catch(e => document.querySelector("main").insertAdjacentHTML("afterbegin", `<div class="error">${esc(e.message)}</div>`));
 </script>
 </body>
 </html>

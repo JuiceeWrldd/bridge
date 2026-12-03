@@ -1,8 +1,8 @@
-# Puente · Spotify → Tidal
+# Bridge · Spotify → Tidal
 
-Pasa tus playlists de Spotify a Tidal desde tu PC. No usa servidores de nadie: la app corre en tu computador (`http://127.0.0.1:8888`) y habla directo con Spotify y Tidal con tus propias credenciales.
+Pasa tus playlists de Spotify a Tidal desde tu PC. Hecho por [JuiceeWrldd](https://github.com/JuiceeWrldd). No usa servidores de nadie: la app corre en tu computador (`http://127.0.0.1:8888`) y habla directo con Spotify y Tidal con tus propias credenciales.
 
-- **Spotify:** solo lectura. Puente nunca cambia nada en tu Spotify.
+- **Spotify:** solo lectura. Bridge nunca cambia nada en tu Spotify.
 - **Tidal:** solo crea playlists nuevas. No borra ni modifica las que ya tienes.
 - Tus sesiones quedan guardadas solo en la carpeta `data/` de la app.
 
@@ -11,17 +11,17 @@ Pasa tus playlists de Spotify a Tidal desde tu PC. No usa servidores de nadie: l
 ## 1. Requisitos
 
 - **Python 3.9 o más nuevo.** Descárgalo de python.org y, al instalar, marca **"Add Python to PATH"**.
-- No hay que instalar nada más: Puente solo usa lo que trae Python.
+- No hay que instalar nada más: Bridge solo usa lo que trae Python.
 - Spotify Premium (desde 2026 Spotify lo exige para las apps de desarrollador).
 
 ## 2. Crear la app en Spotify (5 minutos)
 
 1. Entra a <https://developer.spotify.com/dashboard> con tu cuenta y pulsa **Create app**.
-2. Nombre: `Puente`. Descripción: la que quieras.
+2. Nombre: `Bridge`. Descripción: la que quieras.
 3. En **Redirect URIs** agrega exactamente:
    `http://127.0.0.1:8888/callback/spotify`
 4. En "Which API/SDKs are you planning to use?" marca **Web API**. Acepta los términos y guarda.
-5. En **Settings** copia el **Client ID**. Puente no necesita el Client Secret de Spotify.
+5. En **Settings** copia el **Client ID**. Bridge no necesita el Client Secret de Spotify.
 6. En **User Management** agrega tu propio correo de Spotify (y el de hasta 4 personas más que vayan a usarla).
 
 ## 3. Crear la app en Tidal (5 minutos)
@@ -32,7 +32,7 @@ Pasa tus playlists de Spotify a Tidal desde tu PC. No usa servidores de nadie: l
    `http://127.0.0.1:8888/callback/tidal`
 4. Si te pide elegir permisos (scopes), marca: `user.read`, `collection.read`, `playlists.read`, `playlists.write` y `search.read`.
 
-## 4. Configurar Puente
+## 4. Configurar Bridge
 
 1. Descomprime la carpeta donde quieras (por ejemplo, en el Escritorio).
 2. Haz doble clic en **`iniciar.bat`** una vez. Se crea el archivo `config.json`. Cierra la ventana.
@@ -54,7 +54,7 @@ Pasa tus playlists de Spotify a Tidal desde tu PC. No usa servidores de nadie: l
 }
 ```
 
-4. Guarda el archivo y vuelve a abrir **`iniciar.bat`**. Se abre el navegador con Puente.
+4. Guarda el archivo y vuelve a abrir **`iniciar.bat`**. Se abre el navegador con Bridge.
 
 > `config.json` y la carpeta `data/` tienen tus claves y sesiones. No los subas a GitHub: el `.gitignore` ya los excluye.
 
@@ -62,7 +62,7 @@ Pasa tus playlists de Spotify a Tidal desde tu PC. No usa servidores de nadie: l
 
 1. **Conecta** Spotify y Tidal. Cada botón te lleva a la página oficial de inicio de sesión.
 2. **Elige** las playlists. También aparece "Canciones que me gustan".
-3. **Analizar en Tidal**: Puente busca cada canción.
+3. **Analizar en Tidal**: Bridge busca cada canción.
    - Primero por **código ISRC**, el identificador único de cada grabación. Así la coincidencia es exacta.
    - Si eso falla, busca por artista y título y compara la duración y el tipo de versión (en vivo, remix, acústica, cover…).
 4. **Revisa** el semáforo:
@@ -92,6 +92,10 @@ Las canciones que ya emparejó quedan guardadas en `data/cache_tidal.json`, así
 | `invalid_scope` (Tidal) | Activa en tu app de Tidal los permisos de la sección 3. |
 | "La sesión venció" | Pulsa Desconectar y vuelve a conectar. |
 | El puerto 8888 está ocupado | Cambia `"puerto"` en `config.json` y las dos redirect URIs (aquí y en los dashboards) al nuevo número. |
+
+## Apariencia
+
+El botón de arriba a la derecha cambia entre tema **automático** (sigue el modo de Windows), **claro** y **oscuro**, y se recuerda para la próxima vez. **Acerca de** muestra la versión y los créditos.
 
 ## Estructura
 

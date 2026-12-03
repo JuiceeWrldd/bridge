@@ -179,6 +179,8 @@ def _match_one(src, n, tidal, cache, by_isrc, memo, job):
                 best = (color, cand, sc, reasons)
             if color == matcher.VERDE:
                 break
+        if best is None:  # no hubo con qué buscar (título vacío o ilegible)
+            best = (matcher.ROJO, None, 0.0, ["No se pudo armar una búsqueda con este título"])
         color, cand, sc, reasons = best
         if not cand and fallo:
             reasons = ["La búsqueda por texto de Tidal dio error (ver registro del paso 3)"]
