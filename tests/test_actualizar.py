@@ -88,6 +88,9 @@ class Destino:
         self.quitadas.append(a)
         raise AssertionError("Actualizar todas nunca debe quitar canciones")
 
+    def name_of(self, pid):
+        return "Playlist %s" % pid
+
     def url(self, pid):
         return "https://destino/%s" % pid
 
@@ -319,6 +322,150 @@ class TestActualizarTodasT2S(Base):
         self.assertNotEqual(storage.load_links("t2s")["t1"]["actualizado"], "2020-01-01 00:00")
         self.assertEqual(storage.load_links("s2t"), {})
 
+
+# ---------------------------------------------------------------- repetidas
+R = cancion("Bohemian Rhapsody", ["Queen"], "s-br", isrc="USAAA0000001")   # en el destino es "d1"
+
+
+def con_repetidas():
+    """Playlist de origen: Bohemian Rhapsody en las posiciones 1, 3 y 5; Dos en la 2 y la 4."""
+    return [R, cancion("Dos", ["Artista"], "s2", isrc="USAAA0000002"), dict(R),
+            cancion("Dos", ["Artista"], "s2", isrc="USAAA0000002"), dict(R)]
+
+
+def pasar(direccion, destino, **p):
+    p.setdefault("nombre", "Prueba")
+    p.setdefault("origen_id", "p1")
+    return esperar(jobs.start_create(direccion, destino, [p]))
+
+
+class TestPlanRepetidas(unittest.TestCase):
+    def entradas(self, ids):
+        return [{"id": t, "n": i, "titulo": "T" + t, "artistas": ["A"]} for i, t in enumerate(ids)]
+
+    def test_sin_repetidas_lista_cuales_y_donde(self):
+        estados, agregar, reps = jobs._planear(self.entradas(["a", "b", "a", "c", "a", "b"]), [], False)
+        self.assertEqual(agregar, ["a", "b", "c"])
+        self.assertEqual(estados, ["agregar", "agregar", "repetida", "agregar", "repetida", "repetida"])
+        self.assertEqual({r["id"]: r["posiciones"] for r in reps}, {"a": [1, 3, 5], "b": [2, 6]})
+        self.assertEqual(reps[0]["titulo"], "Ta")
+
+    def test_con_repetidas_cuenta_cuantas_faltan(self):
+        # origen: a ×3, b ×2. Destino: a ×1, b ×2 → faltan dos "a"
+        estados, agregar, reps = jobs._planear(self.entradas(["a", "b", "a", "b", "a"]), ["b", "a", "b"], True)
+        self.assertEqual(agregar, ["a", "a"])
+        self.assertEqual(estados, ["ya", "ya", "agregar", "ya", "agregar"])
+        self.assertEqual(reps, [])
+
+    def test_con_repetidas_destino_con_mas_de_la_cuenta_no_quita(self):
+        estados, agregar, _ = jobs._planear(self.entradas(["a"]), ["a", "a", "a"], True)
+        self.assertEqual((estados, agregar), (["ya"], []))
+
+    def test_las_no_agregables_quedan_pendientes(self):
+        e = self.entradas(["a", "b"])
+        e[1]["agregable"] = False
+        for permite in (False, True):
+            estados, agregar, _ = jobs._planear(e, [], permite)
+            self.assertEqual((estados, agregar), (["agregar", "pendiente"], ["a"]))
+
+    def test_fuente_del_servidor_aguanta_datos_raros(self):
+        from puente import server
+        self.assertEqual(server._fuente(None, 4), {"n": 4, "titulo": "", "artistas": []})
+        self.assertEqual(server._fuente({"n": "x", "titulo": 5, "artistas": "no"}, 2)["n"], 2)
+
+
+class TestPasarConRepetidas(Base):
+    def fuentes(self, n):
+        return [{"n": i, "titulo": t, "artistas": a} for i, (t, a) in enumerate(n)]
+
+    def test_playlist_nueva_sin_repetidas_dice_cuales(self):
+        destino = Destino("Tidal", CAT, {})
+        destino.create = lambda nombre, publica: destino.pls.setdefault("NUEVA", []) and None or "NUEVA"
+        ids = ["d1", "d2", "d1", "d2", "d1"]
+        src = [("Bohemian Rhapsody", ["Queen"]), ("Dos", ["Artista"])] * 2 + [("Bohemian Rhapsody", ["Queen"])]
+        job = pasar("s2t", destino, ids=ids, fuentes=self.fuentes(src))
+        self.assertEqual(job.estado, "listo", job.error or job.log)
+        c = job.resultado["creadas"][0]
+        self.assertEqual(destino.pls["NUEVA"], ["d1", "d2"])
+        self.assertEqual(c["duplicadas"], 3)
+        self.assertFalse(c["permite_repetidas"])
+        br = next(r for r in c["repetidas"] if r["id"] == "d1")
+        self.assertEqual((br["titulo"], br["artistas"], br["posiciones"]), ("Bohemian Rhapsody", ["Queen"], [1, 3, 5]))
+        self.assertFalse(storage.load_links("s2t")["p1"]["repetidas"])
+
+    def test_playlist_nueva_con_repetidas_queda_identica(self):
+        destino = Destino("Tidal", CAT, {})
+        destino.create = lambda nombre, publica: destino.pls.setdefault("NUEVA", []) and None or "NUEVA"
+        ids = ["d1", "d2", "d1", "d2", "d1"]
+        job = pasar("s2t", destino, ids=ids, repetidas=True)
+        self.assertEqual(job.estado, "listo", job.error or job.log)
+        self.assertEqual(destino.pls["NUEVA"], ids)
+        self.assertEqual(job.resultado["creadas"][0]["duplicadas"], 0)
+        self.assertTrue(storage.load_links("s2t")["p1"]["repetidas"])   # la elección queda en el vínculo
+
+    def test_sincronizar_con_repetidas_agrega_solo_las_que_faltan(self):
+        for d in ("s2t", "t2s"):
+            destino = Destino("Spotify" if d == "t2s" else "Tidal", CAT, {"D1": ["d1", "d2"]})
+            job = pasar(d, destino, ids=["d1", "d2", "d1", "d2", "d1"], destino_id="D1", repetidas=True)
+            self.assertEqual(job.estado, "listo", job.error or job.log)
+            self.assertEqual(destino.agregadas, {"D1": ["d1", "d2", "d1"]}, d)
+            self.assertEqual(sorted(destino.pls["D1"]), ["d1", "d1", "d1", "d2", "d2"])
+            self.assertEqual(job.resultado["creadas"][0]["ya_estaban"], 2)
+            # repetirla no agrega nada más
+            job = pasar(d, destino, ids=["d1", "d2", "d1", "d2", "d1"], destino_id="D1", repetidas=True)
+            self.assertEqual(job.resultado["creadas"][0]["canciones"], 0, d)
+
+    def test_sincronizar_sin_repetidas_no_agrega_copias(self):
+        destino = Destino("Tidal", CAT, {"D1": ["d1"]})
+        job = pasar("s2t", destino, ids=["d1", "d2", "d1", "d2"], destino_id="D1")
+        self.assertEqual(destino.agregadas, {"D1": ["d2"]})
+        self.assertEqual(job.resultado["creadas"][0]["duplicadas"], 2)
+
+
+class TestActualizarConRepetidas(Base):
+    def test_respeta_la_eleccion_del_vinculo_en_las_dos_direcciones(self):
+        for d, O, D in (("s2t", "Spotify", "Tidal"), ("t2s", "Tidal", "Spotify")):
+            self.direccion = d
+            storage.save_link(d, "con", "DC", "Con repetidas", repetidas=True)
+            storage.save_link(d, "sin", "DS", "Sin repetidas", repetidas=False)
+            origen = Origen(O, {"con": con_repetidas(), "sin": con_repetidas()})
+            destino = Destino(D, CAT, {"DC": ["d1"], "DS": ["d1"]})
+            job = self.correr(origen, destino)
+            self.assertEqual(job.estado, "listo", job.error or job.log)
+            con, sin = self.fila(job, "con"), self.fila(job, "sin")
+            self.assertEqual(destino.agregadas["DC"], ["d2", "d1", "d2", "d1"], d)
+            self.assertEqual(destino.agregadas["DS"], ["d2"], d)
+            self.assertEqual((con["agregadas"], con["duplicadas"], con["permite_repetidas"]), (4, 0, True))
+            self.assertEqual((sin["agregadas"], sin["duplicadas"], sin["permite_repetidas"]), (1, 3, False))
+            br = next(r for r in sin["repetidas"] if r["id"] == "d1")
+            self.assertEqual((br["titulo"], br["posiciones"]), ("Bohemian Rhapsody", [1, 3, 5]))
+            # la segunda vez ya está todo al día
+            job = self.correr(origen, destino)
+            self.assertEqual(self.fila(job, "con")["agregadas"], 0)
+            self.assertEqual(self.fila(job, "sin")["agregadas"], 0)
+            self.assertEqual(self.fila(job, "sin")["duplicadas"], 3)   # se siguen informando
+
+    def test_pendiente_repetida_cuenta_una_vez_sin_repetidas(self):
+        storage.save_link("s2t", "p1", "D1", "Lista")
+        dudosa = cancion("Cinco", ["Artista"], "s5")   # solo hay "(Live)": amarilla o roja
+        job = self.correr(Origen("Spotify", {"p1": [dudosa, dict(dudosa)]}), Destino("Tidal", CAT, {"D1": []}))
+        f = self.fila(job, "p1")
+        self.assertEqual(f["agregadas"], 0)
+        self.assertEqual(f["pendientes"], 1)      # la segunda aparición es repetida, no otra pendiente
+        storage.save_link("s2t", "p1", "D1", "Lista", repetidas=True)
+        job = self.correr(Origen("Spotify", {"p1": [dudosa, dict(dudosa)]}), Destino("Tidal", CAT, {"D1": []}))
+        self.assertEqual(self.fila(job, "p1")["pendientes"], 2)  # con repetidas, las dos cuentan
+
+    def test_analizar_marca_ya_de_las_dos_formas(self):
+        storage.save_link("s2t", "p1", "D1", "Lista", repetidas=True)
+        destino = Destino("Tidal", CAT, {"D1": ["d1"]})
+        job = esperar(jobs.start_analyze("s2t", Origen("Spotify", {"p1": con_repetidas()}), destino, ["p1"], {}))
+        self.assertEqual(job.estado, "listo", job.error or job.log)
+        pl = job.resultado["playlists"][0]
+        self.assertTrue(pl["vinculo"]["repetidas"])
+        br = [c for c in pl["canciones"] if c["dst"] and c["dst"]["id"] == "d1"]
+        self.assertEqual([c["ya_unico"] for c in br], [True, True, True])
+        self.assertEqual([c["ya_rep"] for c in br], [True, False, False])  # el destino la tiene una sola vez
 
 if __name__ == "__main__":
     unittest.main()

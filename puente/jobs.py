@@ -1,6 +1,7 @@
 """Trabajos en segundo plano: analizar (emparejar), pasar y quitar canciones, en las dos direcciones."""
 import re
 import threading
+from collections import Counter
 import time
 import traceback
 
@@ -163,7 +164,7 @@ def _check_link(direccion, pid, name, destino, items, job):
     dest_items = []
     try:
         dest_items = destino.items(link["destino_id"])
-        existing = {it["id"] for it in dest_items}
+        existing = {str(it["id"]) for it in dest_items}
     except ApiError as e:
         if e.status == 404:
             storage.remove_link(direccion, pid)
@@ -172,9 +173,11 @@ def _check_link(direccion, pid, name, destino, items, job):
         job.msg("  No pude leer la playlist vinculada en %s (%s); al pasar se evitarán repetidas igual."
                 % (destino.nombre, str(e)[:200]))
         existing = set()
+    _marcar_ya(items, [str(it["id"]) for it in dest_items])
     for x in items:
-        x["ya"] = bool(x.get("dst")) and str(x["dst"]["id"]) in existing
+        x["ya"] = x["ya_unico"]
     return {"destino_id": link["destino_id"], "nombre": link.get("nombre") or name,
+            "repetidas": bool(link.get("repetidas")),
             "url": destino.url(link["destino_id"]), "puede_quitar": destino.puede_quitar,
             "sobrantes": _leftovers(destino, dest_items, items, job) if destino.puede_quitar else []}
 
@@ -375,6 +378,73 @@ def _match_one_inseguro(src, n, origen, destino, cache, by_isrc, memo, job):
     return item
 
 
+# ------------------------------------------------------------------ repetidas
+def _dst_id(x):
+    d = x.get("dst") if isinstance(x, dict) else None
+    return str(d["id"]) if isinstance(d, dict) and d.get("id") is not None else None
+
+
+def _marcar_ya(items, existentes):
+    """Marca qué canciones ya están en el destino, de las dos formas que puede elegir la revisión:
+    ya_unico (sin repetidas: basta con que esté una vez) y ya_rep (con repetidas: cada aparición
+    del destino cubre una sola aparición del origen)."""
+    hay, quedan = set(existentes), Counter(existentes)
+    for x in items:
+        tid = _dst_id(x)
+        x["ya_unico"] = bool(tid) and tid in hay
+        x["ya_rep"] = bool(tid) and quedan[tid] > 0
+        if x["ya_rep"]:
+            quedan[tid] -= 1
+
+
+def _planear(entradas, existentes, permite_repetidas):
+    """Decide qué agregar al destino, en el orden de la playlist original.
+
+    entradas: [{"id": id en el destino, "n": posición en el origen (desde 0), "titulo", "artistas",
+                "agregable": bool}]
+    existentes: ids que ya están en la playlist del destino (una vez por cada aparición).
+
+    Sin repetidas: cada canción va una sola vez; las apariciones siguientes se omiten y se listan.
+    Con repetidas: se cuenta cuántas veces aparece cada canción en el origen y en el destino,
+    y se agregan solo las que falten, para que el destino quede idéntico al origen.
+
+    Devuelve (estados, agregar, repetidas): un estado por entrada ("ya", "agregar", "repetida",
+    "pendiente"), los ids a agregar en orden y [{id, titulo, artistas, posiciones}] de las omitidas.
+    """
+    estados, agregar = [], []
+    if permite_repetidas:
+        quedan = Counter(existentes)
+        for e in entradas:
+            if quedan[e["id"]] > 0:
+                quedan[e["id"]] -= 1
+                estados.append("ya")
+            elif e.get("agregable", True):
+                agregar.append(e["id"])
+                estados.append("agregar")
+            else:
+                estados.append("pendiente")
+        return estados, agregar, []
+    hay = set(existentes)
+    grupos = {}
+    for e in entradas:
+        if e["id"] in grupos:
+            grupos[e["id"]].append(e)
+            estados.append("repetida")
+            continue
+        grupos[e["id"]] = [e]
+        if e["id"] in hay:
+            estados.append("ya")
+        elif e.get("agregable", True):
+            agregar.append(e["id"])
+            estados.append("agregar")
+        else:
+            estados.append("pendiente")
+    repetidas = [{"id": tid, "titulo": g[0].get("titulo") or "", "artistas": list(g[0].get("artistas") or []),
+                  "posiciones": [int(x["n"]) + 1 for x in g]}
+                 for tid, g in grupos.items() if len(g) > 1]
+    return estados, agregar, repetidas
+
+
 # ------------------------------------------------------------------ borrar
 def start_remove(direccion, destino, playlist_id, nombre, items):
     """Quita de una playlist del destino las canciones elegidas (solo si siguen ahí)."""
@@ -402,8 +472,10 @@ def start_remove(direccion, destino, playlist_id, nombre, items):
 
 # ------------------------------------------------------------------ crear
 def start_create(direccion, destino, playlists):
-    """playlists: [{nombre, publica, ids, origen_id, destino_id, nombre_destino}]
-    destino_id = id de una playlist existente en el destino (sincronizar) o None (crear nueva)."""
+    """playlists: [{nombre, publica, ids, fuentes, repetidas, origen_id, destino_id, nombre_destino}]
+    destino_id = id de una playlist existente en el destino (sincronizar) o None (crear nueva).
+    fuentes = [{n, titulo, artistas}] paralela a ids (de dónde viene cada una, para listar repetidas).
+    repetidas = True para que el destino quede idéntico al origen, con las repetidas incluidas."""
     job = Job("crear")
     job.direccion = direccion
     D = destino.nombre
@@ -415,28 +487,30 @@ def start_create(direccion, destino, playlists):
         for p in playlists:
             if job.cancelar:
                 return
-            ids, seen, dupes = [], set(), 0
-            for tid in p["ids"]:
-                if tid in seen:
-                    dupes += 1
-                    continue
-                seen.add(tid)
-                ids.append(tid)
+            permite = bool(p.get("repetidas"))
+            fuentes = p.get("fuentes") or []
+            if len(fuentes) != len(p["ids"]):
+                fuentes = [{} for _ in p["ids"]]  # sin datos de origen: igual se omiten, pero sin detalle
+            entradas = [{"id": tid, "n": f.get("n", i), "titulo": f.get("titulo", ""), "artistas": f.get("artistas", [])}
+                        for i, (tid, f) in enumerate(zip(p["ids"], fuentes))]
             base = job.hechas
             destino_id = p.get("destino_id")
-            ya = 0
+            existentes = []
             if destino_id:
                 job.msg("Sincronizando «%s» con su playlist de %s…" % (p["nombre"], D))
                 try:
-                    existing = {it["id"] for it in destino.items(destino_id)}
+                    existentes = [str(it["id"]) for it in destino.items(destino_id)]
                 except ApiError as e:
                     if e.status == 404:
                         raise ApiError(404, "La playlist de %s a la que querías agregar ya no existe "
                                             "o el enlace no es tuyo. Elige «Crear una playlist nueva»." % D, destino_id)
                     raise
-                nuevas = [t for t in ids if t not in existing]
-                ya = len(ids) - len(nuevas)
-                ids = nuevas
+            estados, ids, repetidas = _planear(entradas, existentes, permite)
+            ya = estados.count("ya")
+            dupes = sum(len(r["posiciones"]) - 1 for r in repetidas)
+            if dupes:
+                job.msg("  %d repetida(s) omitidas" % dupes)
+            if destino_id:
                 playlist_id = destino_id
                 nombre_dest = p.get("nombre_destino") or ""
                 if not nombre_dest:
@@ -459,9 +533,10 @@ def start_create(direccion, destino, playlists):
                 destino.add(playlist_id, ids, on_progress=prog)
             job.hechas = base + len(p["ids"])
             if p.get("origen_id"):
-                storage.save_link(direccion, p["origen_id"], playlist_id, nombre_dest)
+                storage.save_link(direccion, p["origen_id"], playlist_id, nombre_dest, repetidas=permite)
             made.append({"nombre": nombre_dest, "id": playlist_id, "modo": modo, "canciones": len(ids),
-                         "ya_estaban": ya, "duplicadas": dupes, "url": destino.url(playlist_id)})
+                         "ya_estaban": ya, "duplicadas": dupes, "repetidas": repetidas,
+                         "permite_repetidas": permite, "url": destino.url(playlist_id)})
             if modo == "sincronizada":
                 job.msg("  ✓ %d nuevas agregadas (%d ya estaban)" % (len(ids), ya))
             else:
@@ -503,7 +578,8 @@ def start_update_all(direccion, origen, destino, names):
             fila = {"origen_id": oid, "nombre": nombre, "destino_id": did,
                     "destino_nombre": link.get("nombre") or nombre, "url": destino.url(did) if did else "",
                     "estado": "sin_hacer", "agregadas": 0, "pendientes": 0, "ya_estaban": 0,
-                    "no_disponibles": 0, "duplicadas": 0, "mensaje": ""}
+                    "no_disponibles": 0, "duplicadas": 0, "repetidas": [],
+                    "permite_repetidas": bool(link.get("repetidas")), "mensaje": ""}
             filas.append(fila)
             if detener:
                 continue
@@ -513,7 +589,7 @@ def start_update_all(direccion, origen, destino, names):
             job.msg("Leyendo «%s»…" % nombre)
             try:
                 try:
-                    existentes = {str(it["id"]) for it in destino.items(did)}
+                    existentes = [str(it["id"]) for it in destino.items(did)]
                 except ApiError as e:
                     if e.status == 404:
                         _saltar(fila, "La playlist vinculada «%s» ya no existe en %s. No la creo de nuevo: "
@@ -604,36 +680,42 @@ def _actualizar_una(fila, tracks, existentes, origen, destino, cache, by_isrc, c
             return
         items.append(dict(_match_one(src, n, origen, destino, cache, by_isrc, memo, job)))
 
-    def dst_id(x):
-        return str(x["dst"]["id"]) if x.get("dst") and x["dst"].get("id") is not None else None
-
-    ya_antes = sum(1 for x in items if dst_id(x) in existentes)
-    verdes, vistos, dupes = [], set(), 0
-    for x in items:
-        tid = dst_id(x)
-        if x["color"] == matcher.VERDE and tid and tid not in existentes:
-            if tid in vistos:
-                dupes += 1
-                continue
-            vistos.add(tid)
-            verdes.append(tid)
+    permite = fila["permite_repetidas"]
+    entradas = [{"id": _dst_id(x), "n": x["n"], "titulo": x["src"].get("titulo", ""),
+                 "artistas": x["src"].get("artistas", []), "agregable": x["color"] == matcher.VERDE, "x": x}
+                for x in items if _dst_id(x)]
+    estados, agregar, repetidas = _planear(entradas, existentes, permite)
+    ya_antes = estados.count("ya")
     agregadas = []
-    if verdes:
+    if agregar:
         # se vuelve a leer justo antes de agregar, igual que la sincronización normal: nada se repite
-        actuales = {str(it["id"]) for it in destino.items(did)}
-        agregadas = [t for t in verdes if t not in actuales]
+        existentes = [str(it["id"]) for it in destino.items(did)]
+        estados, agregadas, repetidas = _planear(entradas, existentes, permite)
         if agregadas:
             job.msg("  Agregando %d canción(es) verdes a «%s» en %s…" % (len(agregadas), fila["destino_nombre"], D))
             destino.add(did, agregadas)
-        existentes = actuales | set(agregadas)
-
+    # cómo queda el destino después de agregar: las agregadas ya cuentan como "ya está"
+    estados, _, _ = _planear(entradas, existentes + agregadas, permite)
+    hay = set(existentes + agregadas)
     for x in items:
-        x["ya"] = dst_id(x) in existentes
-    pendientes = [x for x in items if not x["ya"] and x["color"] != matcher.VERDE
-                  and (x.get("src") or {}).get("tipo") == "track"]
+        x["ya"] = False
+    for e, est in zip(entradas, estados):
+        e["x"]["ya"] = est == "ya" or (est == "repetida" and e["id"] in hay)
+    _marcar_ya(items, existentes + agregadas)  # para la revisión, con y sin "Permitir repetidas"
+    pendientes = [e["x"] for e, est in zip(entradas, estados)
+                  if est == "pendiente" and (e["x"].get("src") or {}).get("tipo") == "track"]
+    sin_cand = [x for x in items if not _dst_id(x) and x["color"] != matcher.VERDE
+                and (x.get("src") or {}).get("tipo") == "track"]
+    if not permite:  # sin candidato no hay id del destino: las repetidas se reconocen por la canción de origen
+        unicas = {}
+        for x in sin_cand:
+            unicas.setdefault(_key(x["src"]), x)
+        sin_cand = list(unicas.values())
+    pendientes += sin_cand
     no_disp = sum(1 for x in items if not x["ya"] and (x.get("src") or {}).get("tipo") != "track")
     fila.update(estado="ok", agregadas=len(agregadas), pendientes=len(pendientes), ya_estaban=ya_antes,
-                no_disponibles=no_disp, duplicadas=dupes)
+                no_disponibles=no_disp, duplicadas=sum(len(r["posiciones"]) - 1 for r in repetidas),
+                repetidas=repetidas)
     storage.marcar_actualizado(job.direccion, fila["origen_id"])
 
     partes = ["%d agregadas" % len(agregadas)] if agregadas else []
@@ -646,4 +728,4 @@ def _actualizar_una(fila, tracks, existentes, origen, destino, cache, by_isrc, c
         counts["ya"] = sum(1 for x in items if x["ya"])
         revision.append({"id": fila["origen_id"], "nombre": fila["nombre"], "canciones": items, "conteo": counts,
                          "vinculo": {"destino_id": did, "nombre": fila["destino_nombre"], "url": fila["url"],
-                                     "puede_quitar": False, "sobrantes": []}})
+                                     "repetidas": permite, "puede_quitar": False, "sobrantes": []}})

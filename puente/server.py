@@ -45,7 +45,19 @@ class App:
 def _vinculo(link):
     if not link:
         return None
-    return {"nombre": link.get("nombre", ""), "destino_id": link["destino_id"], "actualizado": link.get("actualizado")}
+    return {"nombre": link.get("nombre", ""), "destino_id": link["destino_id"], "actualizado": link.get("actualizado"),
+            "repetidas": bool(link.get("repetidas"))}
+
+
+def _fuente(f, i):
+    """De dónde viene una canción en la playlist original (para listar las repetidas)."""
+    f = f if isinstance(f, dict) else {}
+    try:
+        n = int(f.get("n", i))
+    except (TypeError, ValueError):
+        n = i
+    arts = f.get("artistas") if isinstance(f.get("artistas"), list) else []
+    return {"n": n, "titulo": str(f.get("titulo") or "")[:200], "artistas": [str(a)[:100] for a in arts[:10]]}
 
 
 def make_handler(app):
@@ -225,7 +237,16 @@ def make_handler(app):
                     return self._send(409, {"error": "Ya hay un proceso en curso"})
                 pls = []
                 for p in body.get("playlists", []):
-                    ids = [str(t) for t in p.get("ids", []) if t]
+                    crudos = p.get("ids", []) or []
+                    fuentes_in = p.get("fuentes") if isinstance(p.get("fuentes"), list) else []
+                    if len(fuentes_in) != len(crudos):
+                        fuentes_in = [None] * len(crudos)
+                    ids, fuentes = [], []
+                    for i, (t, f) in enumerate(zip(crudos, fuentes_in)):
+                        if not t:
+                            continue
+                        ids.append(str(t))
+                        fuentes.append(_fuente(f, i))
                     name = str(p.get("nombre") or "").strip()
                     destino_id = None
                     if p.get("destino"):
@@ -236,6 +257,7 @@ def make_handler(app):
                                                              % (destino.nombre, name, destino.nombre)})
                     if name and (ids or destino_id):
                         pls.append({"nombre": name, "publica": bool(p.get("publica")), "ids": ids,
+                                    "fuentes": fuentes, "repetidas": bool(p.get("repetidas")),
                                     "origen_id": str(p.get("origen_id") or "") or None,
                                     "destino_id": destino_id, "nombre_destino": str(p.get("nombre_destino") or "")})
                 if not pls:

@@ -97,10 +97,12 @@ def load_links(direccion="s2t"):
     return links
 
 
-def save_link(direccion, origen_id, destino_id, nombre):
+def save_link(direccion, origen_id, destino_id, nombre, repetidas=False):
+    """repetidas: si la playlist del destino debe quedar idéntica al origen, con las repetidas incluidas."""
     with _lock:
         links = _read_json(_links_path(direccion), {})
-        links[origen_id] = {"destino_id": destino_id, "nombre": nombre, "actualizado": time.strftime("%Y-%m-%d %H:%M")}
+        links[origen_id] = {"destino_id": destino_id, "nombre": nombre, "repetidas": bool(repetidas),
+                            "actualizado": time.strftime("%Y-%m-%d %H:%M")}
         _write_json(_links_path(direccion), links)
 
 

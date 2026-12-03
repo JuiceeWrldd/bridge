@@ -26,8 +26,11 @@ puente/oauth.py        OAuth con PKCE
 puente/http_util.py    peticiones HTTP y ApiError
 ```
 
-Cada vínculo guarda `destino_id`, `nombre` y `actualizado` ("AAAA-MM-DD HH:MM", la última vez que se pasó
-o se actualizó). Los vínculos y la caché van separados por dirección: `data/vinculos.json` y `data/cache_tidal.json` para s2t; `data/vinculos_t2s.json` y `data/cache_spotify.json` para t2s.
+Cada vínculo guarda `destino_id`, `nombre`, `repetidas` (true = "Permitir repetidas": el destino queda idéntico
+al origen) y `actualizado` ("AAAA-MM-DD HH:MM", la última vez que se pasó o se actualizó).
+Qué agregar lo decide siempre `jobs._planear()`, igual para "Pasar" y "Actualizar todas": sin repetidas, cada canción
+una vez y las demás apariciones se listan con su posición; con repetidas, se cuentan las apariciones en origen y
+destino y se agregan solo las que faltan (nunca se quitan las que sobran). Los vínculos y la caché van separados por dirección: `data/vinculos.json` y `data/cache_tidal.json` para s2t; `data/vinculos_t2s.json` y `data/cache_spotify.json` para t2s.
 
 ## APIs: lo que ya se aprendió a la fuerza
 

@@ -117,6 +117,7 @@
   .dirs button:disabled{opacity:.5}
   .pegar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
   .pegar input{flex:1;min-width:280px}
+  .rep-lista{margin:6px 0 2px 14px;padding:8px 12px;border-left:3px solid var(--line);background:var(--soft2);border-radius:6px}
   .linea-filtros{display:flex;gap:12px;align-items:center;flex-wrap:wrap;width:100%}
   @media (max-width:760px){.servicios{grid-template-columns:1fr} header,main{padding-left:16px;padding-right:16px}}
 </style>
@@ -177,7 +178,7 @@
   <p class="muted small" id="leyenda"></p>
   <div id="revision"></div>
   <div class="fila" style="margin-top:14px">
-    <button class="sec" id="exportar">Descargar lista de no encontradas (CSV)</button>
+    <button class="sec" id="exportar">Descargar no encontradas y repetidas (CSV)</button>
     <span style="flex:1"></span>
     <span class="muted small" id="resumen-crear"></span>
     <button id="crear">Pasar</button>
@@ -427,6 +428,8 @@ $("#cancelar").onclick = () => api("/api/cancelar", {});
 // ---------------- paso 4
 function pintaRevision(){
   show("#paso4");
+  // "Permitir repetidas" empieza como quedó guardado en el vínculo (desmarcada si no hay vínculo)
+  analisis.playlists.forEach(p => { if(p.permite === undefined) p.permite = !!(p.vinculo && p.vinculo.repetidas); aplicaYa(p); });
   $("#revision").innerHTML = analisis.playlists.map((p, pi) => {
     const c = p.conteo;
     const filas = p.canciones.map((x, ci) => filaHtml(p, pi, x, ci)).join("");
@@ -437,6 +440,7 @@ function pintaRevision(){
       <div class="cab">
         <div class="destino small">
           <label><input type="checkbox" class="crear-pl" data-p="${pi}" checked> <b>Pasar esta playlist</b></label>
+          <label title="Desmarcada: cada canción va una sola vez. Marcada: la playlist de ${D()} queda idéntica a la de ${O()}, con las repetidas incluidas. Se recuerda para las próximas sincronizaciones."><input type="checkbox" class="rep-pl" data-p="${pi}" ${p.permite ? "checked" : ""}> Permitir repetidas <span class="muted">${cuentaRep(p) ? `(${plural(cuentaRep(p), "repetida", "repetidas")} en esta playlist)` : ""}</span></label>
           ${p.vinculo ? `
           <label><input type="radio" name="dest-${pi}" value="sync" checked data-p="${pi}"> Agregar solo las nuevas a <a href="${esc(p.vinculo.url)}" target="_blank" rel="noopener">«${esc(p.vinculo.nombre)}»</a> en ${D()}</label>` : `
           <label><input type="radio" name="dest-${pi}" value="link" data-p="${pi}"> Agregar a una playlist que ya tengo en ${D()}</label>
@@ -458,6 +462,14 @@ function pintaRevision(){
 
   $("#revision").querySelectorAll("tbody tr[data-c]").forEach(enlazaFila);
   $("#revision").querySelectorAll(".crear-pl").forEach(i => i.onchange = resumenCrear);
+  $("#revision").querySelectorAll(".rep-pl").forEach(i => i.onchange = () => {
+    const pi = i.dataset.p, p = analisis.playlists[pi];
+    p.permite = i.checked; aplicaYa(p);
+    $("#tb-" + pi).innerHTML = p.canciones.map((x, ci) => filaHtml(p, pi, x, ci)).join("");
+    $("#tb-" + pi).querySelectorAll("tr[data-c]").forEach(enlazaFila);
+    const act = document.querySelector(`.filtros[data-p="${pi}"] .act`); if(act) act.click();
+    resumenCrear();
+  });
   $("#revision").querySelectorAll(".enlace-pl").forEach(i => i.oninput = resumenCrear);
   $("#revision").querySelectorAll(".destino input[type=radio]").forEach(r => r.onchange = () => {
     const pi = r.dataset.p;
@@ -475,6 +487,40 @@ function pintaRevision(){
   resumenCrear();
   $("#paso4").scrollIntoView({behavior:"smooth"});
 }
+// Con repetidas permitidas, cada aparición del destino cubre una sola del origen
+function aplicaYa(p){
+  p.canciones.forEach(x => {
+    if(x.ya_unico === undefined) return;  // sin vínculo: se deja como está
+    x.ya = p.permite ? !!x.ya_rep : !!x.ya_unico;
+  });
+}
+// Las que se pasan más de una vez a la misma canción del destino: [{titulo, artistas, posiciones}]
+function repetidasDe(p){
+  const g = new Map();
+  p.canciones.filter(x => x.incluir && x.dst).forEach(x => {
+    const k = String(x.dst.id);
+    if(!g.has(k)) g.set(k, []);
+    g.get(k).push(x);
+  });
+  return [...g.values()].filter(l => l.length > 1).map(l => ({titulo: l[0].src.titulo, artistas: l[0].src.artistas || [], posiciones: l.map(x => x.n + 1)}));
+}
+const cuentaRep = p => repetidasDe(p).reduce((a, r) => a + r.posiciones.length - 1, 0);
+const listaY = a => a.length > 1 ? a.slice(0, -1).join(", ") + " y " + a[a.length - 1] : String(a[0] ?? "");
+// "68 repetidas omitidas" como enlace que despliega cuáles y en qué posiciones del original
+let repSeq = 0;
+function enlaceRepetidas(reps, n){
+  if(!n) return "";
+  const id = "rep-" + (++repSeq);
+  const txt = plural(n, "repetida omitida", "repetidas omitidas");
+  if(!reps || !reps.length) return ` · ${txt}`;
+  return ` · <button class="desv ver-rep" data-r="${id}">${txt}</button><div class="oculto small rep-lista" id="${id}">${reps.map(r =>
+    `<div>${esc(r.titulo || "(sin título)")} — ${esc((r.artistas || []).join(", "))} · posiciones ${listaY(r.posiciones)}</div>`).join("")}
+    <div class="muted">Cada una se pasó una sola vez (en su primera posición). Si las quieres todas, marca «Permitir repetidas» en la revisión.</div></div>`;
+}
+function enlazaRepetidas(el){
+  el.querySelectorAll(".ver-rep").forEach(b => b.onclick = () => document.getElementById(b.dataset.r).classList.toggle("oculto"));
+}
+
 // ---------------- una fila de la revisión (también se redibuja sola al elegir a mano)
 function filaHtml(p, pi, x, ci){
   const s = x.src, t = x.dst;
@@ -520,7 +566,7 @@ function abreBuscador(tr, pi, ci){
           <span class="dur">${mmss(c.duracion)}</span><button class="sec elegir" data-k="${k}">Elegir</button></div>`).join("");
       res.querySelectorAll(".elegir").forEach(b => b.onclick = () => {
         const c = r.canciones[b.dataset.k], p = analisis.playlists[pi];
-        Object.assign(x, {dst: c, incluir: true, color: "amarillo", ya: false, motivos: ["Elegida a mano"]});
+        Object.assign(x, {dst: c, incluir: true, color: "amarillo", ya: false, ya_unico: undefined, ya_rep: undefined, motivos: ["Elegida a mano"]});
         fila.remove();
         tr.outerHTML = filaHtml(p, pi, x, ci);
         enlazaFila(document.querySelector(`#tb-${pi} tr[data-c="${ci}"]`));
@@ -620,13 +666,20 @@ function aCrear(){
     if(!document.querySelector(`.crear-pl[data-p="${pi}"]`).checked) return null;
     const modo = modoDe(pi);
     const lista = p.canciones.filter(x => x.incluir && x.dst);
+    const permite = !!p.permite;
+    const nuevasL = lista.filter(x => !(modo === "sync" && x.ya));
     const out = {
       origen_id: p.id,
       nombre: document.querySelector(`.nombre-pl[data-p="${pi}"]`).value.trim() || p.nombre,
       publica: document.querySelector(`.publica-pl[data-p="${pi}"]`).checked,
       ids: lista.map(x => x.dst.id),
-      // en "sync" el destino ya tiene algunas: el servidor las descuenta; aquí solo se cuentan las nuevas
-      nuevas: modo === "sync" ? lista.filter(x => !x.ya).length : lista.length,
+      // de dónde viene cada una: para listar las repetidas con su posición en la playlist original
+      fuentes: lista.map(x => ({n: x.n, titulo: x.src.titulo, artistas: x.src.artistas || []})),
+      repetidas: permite,
+      // en "sync" el destino ya tiene algunas: el servidor las descuenta; aquí solo se cuentan las nuevas.
+      // Sin repetidas, cada canción del destino cuenta una sola vez.
+      nuevas: permite ? nuevasL.length : new Set(nuevasL.map(x => String(x.dst.id))).size,
+      omitidas: permite ? 0 : cuentaRep(p),
       modo,
     };
     if(modo === "sync"){ out.destino = p.vinculo.destino_id; out.nombre_destino = p.vinculo.nombre; }
@@ -639,8 +692,8 @@ function aCrear(){
 }
 function resumenCrear(){
   const l = aCrear(); const n = l.reduce((a, p) => a + p.nuevas, 0);
-  const sync = l.filter(p => p.modo !== "nueva").length;
-  $("#resumen-crear").textContent = l.length ? `${l.length} playlist${l.length>1?"s":""}, ${n} canciones${sync ? " (las repetidas se omiten)" : ""}` : "Nada seleccionado";
+  const sync = l.filter(p => p.modo !== "nueva").length, om = l.reduce((a, p) => a + p.omitidas, 0);
+  $("#resumen-crear").textContent = l.length ? `${l.length} playlist${l.length>1?"s":""}, ${n} canciones${om ? ` · ${plural(om, "repetida se omite", "repetidas se omiten")}` : ""}${sync ? " (las que ya están no se repiten)" : ""}` : "Nada seleccionado";
   $("#crear").disabled = !l.length || !!poll;
 }
 $("#crear").onclick = async () => {
@@ -649,12 +702,23 @@ $("#crear").onclick = async () => {
 };
 $("#exportar").onclick = () => {
   const rows = [["Playlist","#","Canción","Artistas","Álbum","ISRC","Motivo"]];
-  analisis.playlists.forEach(p => p.canciones.filter(x => !x.incluir).forEach(x =>
-    rows.push([p.nombre, x.n + 1, x.src.titulo, (x.src.artistas||[]).join(", "), x.src.album, x.src.isrc || "", (x.motivos||[]).join(" · ")])));
+  analisis.playlists.forEach(p => {
+    const fila = (x, motivo) => [p.nombre, x.n + 1, x.src.titulo, (x.src.artistas||[]).join(", "), x.src.album, x.src.isrc || "", motivo];
+    const suyas = p.canciones.filter(x => !x.incluir).map(x => fila(x, (x.motivos||[]).join(" · ")));
+    if(!p.permite){  // sin "Permitir repetidas", las repetidas se pasan una sola vez
+      const primera = new Map();
+      p.canciones.filter(x => x.incluir && x.dst).forEach(x => {
+        const k = String(x.dst.id);
+        if(!primera.has(k)){ primera.set(k, x.n + 1); return; }
+        suyas.push(fila(x, `Repetida: la misma canción ya está en la posición ${primera.get(k)}; se pasa una sola vez (marca «Permitir repetidas» si la quieres repetida)`));
+      });
+    }
+    suyas.sort((a, b) => a[1] - b[1]).forEach(r => rows.push(r));
+  });
   const csv = "﻿" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g,'""')}"`).join(";")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
-  a.download = `no_encontradas_en_${D().toLowerCase()}.csv`; a.click();
+  a.download = `no_pasadas_a_${D().toLowerCase()}.csv`; a.click();
 };
 
 // ---------------- paso 5
@@ -664,8 +728,9 @@ function pintaCreadas(r){
     const det = c.modo === "sincronizada"
       ? (c.canciones ? `${c.canciones} ${c.canciones === 1 ? "canción nueva agregada" : "canciones nuevas agregadas"}` : "ya estaba al día, no había nada nuevo") + (c.ya_estaban ? ` (${c.ya_estaban} ya ${c.ya_estaban === 1 ? "estaba" : "estaban"})` : "")
       : `playlist nueva con ${c.canciones} canciones`;
-    return `<p><span class="t">${esc(c.nombre)}</span> — ${det}${c.duplicadas ? ` · ${c.duplicadas} ${c.duplicadas === 1 ? "repetida omitida" : "repetidas omitidas"}` : ""} · <a href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en ${esc(r.destino || D())}</a></p>`;
+    return `<p><span class="t">${esc(c.nombre)}</span> — ${det}${c.permite_repetidas ? " · con repetidas, igual que el original" : ""} · <a href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en ${esc(r.destino || D())}</a>${enlaceRepetidas(c.repetidas, c.duplicadas)}</p>`;
   }).join("") + `<p class="small muted">Quedaron vinculadas: la próxima vez que las analices, Bridge solo agregará lo nuevo.</p>`;
+  enlazaRepetidas($("#creadas"));
   playlists = []; cargarPlaylists();
   $("#paso5").scrollIntoView({behavior:"smooth"});
 }
@@ -681,8 +746,8 @@ function pintaActualizadas(r, cancelado){
       if(f.pendientes) partes.push(plural(f.pendientes, "pendiente de revisar", "pendientes de revisar"));
       if(!partes.length) partes.push("ya estaba al día");
       if(f.no_disponibles) partes.push(`<span class="muted">${plural(f.no_disponibles, "no se puede pasar", "no se pueden pasar")} (archivo local, podcast o sin datos)</span>`);
-      if(f.duplicadas) partes.push(`<span class="muted">${plural(f.duplicadas, "repetida omitida", "repetidas omitidas")}</span>`);
-      det = partes.join(" · ") + ` · <a href="${esc(f.url)}" target="_blank" rel="noopener">Abrir en ${esc(r.destino)}</a>`;
+      if(f.permite_repetidas) partes.push(`<span class="muted">con repetidas</span>`);
+      det = partes.join(" · ") + ` · <a href="${esc(f.url)}" target="_blank" rel="noopener">Abrir en ${esc(r.destino)}</a>` + enlaceRepetidas(f.repetidas, f.duplicadas);
     } else {
       const etiqueta = {saltada: "saltada", error: "error", cancelada: "sin actualizar"}[f.estado] || f.estado;
       det = `<span class="no">${etiqueta}</span> — ${esc(f.mensaje)}`
@@ -697,6 +762,7 @@ function pintaActualizadas(r, cancelado){
     + `<p class="small muted">${cancelado ? "Cancelaste la actualización. " : ""}En total: ${plural(total, "canción agregada", "canciones agregadas")} en ${esc(r.destino)}. Solo se agregan solas las verdes; nada se quitó.</p>`
     + (rev.length ? `<p><button id="revisar-pend">Revisar pendientes (${plural(rev.length, "playlist", "playlists")})</button>
          <span class="small muted">Las amarillas y rojas nuevas: decide tú cuáles pasar, o usa «Buscar a mano».</span></p>` : "");
+  enlazaRepetidas($("#creadas"));
   const b = $("#revisar-pend");
   if(b) b.onclick = () => { analisis = {direccion: r.direccion, origen: r.origen, destino: r.destino, playlists: rev}; pintaRevision(); };
   $("#creadas").querySelectorAll(".olvidar").forEach(x => x.onclick = async () => {

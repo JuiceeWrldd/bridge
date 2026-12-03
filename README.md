@@ -97,12 +97,18 @@ Cada vez que pasas una playlist, Bridge recuerda a cuál corresponde en el desti
 
 ¿Ya tenías una playlist en Tidal (por ejemplo, una que pasaste antes de esta versión)? En la revisión elige **Agregar a una playlist que ya tengo en Tidal** y pega su enlace (en Tidal: Compartir → Copiar enlace). Desde ahí queda vinculada.
 
+### Canciones repetidas
+
+Si una canción aparece varias veces en la playlist original, por defecto Bridge la pasa **una sola vez** (en su primera posición). En el paso 5, "N repetidas omitidas" es un enlace: al pulsarlo ves cuáles fueron y en qué posiciones de la playlist original estaban (por ejemplo "Bohemian Rhapsody — Queen · posiciones 12 y 845"). También salen en el CSV de la revisión.
+
+Si quieres que la playlist del destino quede **idéntica** a la original, repetidas incluidas, marca **Permitir repetidas** en esa playlist durante la revisión (paso 4). Al sincronizar, Bridge cuenta cuántas veces está cada canción en el origen y en el destino y agrega solo las que falten; nunca quita las que sobren. La elección queda guardada en el vínculo, así que la próxima sincronización y "Actualizar todas" la respetan.
+
 ### Actualizar todas en un clic
 
 Si tienes playlists vinculadas, en el paso 2 aparece **Actualizar todas (N)** junto a "Seleccionar vinculadas". Sincroniza de una vez todas las vinculadas de la dirección elegida:
 
 - Analiza cada una igual que "Analizar" (ISRC, búsqueda, caché y "ya está en el destino").
-- Agrega solas **solo las canciones nuevas en verde**, sin repetir. Las amarillas y rojas nuevas no se agregan: quedan **pendientes**.
+- Agrega solas **solo las canciones nuevas en verde**, sin repetir (salvo que esa playlist tenga **Permitir repetidas**). Las amarillas y rojas nuevas no se agregan: quedan **pendientes**.
 - **Nunca quita canciones ni crea playlists.** Si la playlist vinculada ya no existe en el destino, la salta y te avisa (no la vuelve a crear); ahí mismo puedes desvincularla.
 - Si una playlist da error, lo anota y sigue con las demás. Si la sesión venció, se detiene y te lo dice.
 - Puedes **Cancelar** en cualquier momento; lo que ya se agregó queda agregado.
