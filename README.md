@@ -3,7 +3,7 @@
 Pasa tus playlists de Spotify a Tidal desde tu PC. Hecho por [JuiceeWrldd](https://github.com/JuiceeWrldd). No usa servidores de nadie: la app corre en tu computador (`http://127.0.0.1:8888`) y habla directo con Spotify y Tidal con tus propias credenciales.
 
 - **Spotify:** solo lectura. Bridge nunca cambia nada en tu Spotify.
-- **Tidal:** solo crea playlists nuevas. No borra ni modifica las que ya tienes.
+- **Tidal:** crea playlists nuevas y agrega canciones a las que vinculaste. Solo quita canciones cuando tú lo pides, con confirmación, y nunca borra playlists.
 - Tus sesiones quedan guardadas solo en la carpeta `data/` de la app.
 
 ---
