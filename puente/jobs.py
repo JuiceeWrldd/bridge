@@ -62,8 +62,16 @@ def _friendly(e):
     if e.status == 401:
         return "La sesión venció o no tiene permiso. Desconecta y vuelve a conectar. (%s)" % e.body[:200]
     if e.status == 403:
-        return ("El servicio negó el acceso (403). En Spotify, revisa que tu cuenta esté agregada en "
-                "'User Management' del Dashboard. Detalle: %s" % e.body[:300])
+        if "tidal.com" in (e.url or ""):
+            if "/playlists/" in e.url:
+                return ("Tidal negó el acceso a esa playlist (403). Solo puedes agregar canciones a playlists "
+                        "tuyas: si pegaste un enlace, revisa que sea de una playlist creada por ti. "
+                        "Detalle: %s" % e.body[:300])
+            return ("Tidal negó el acceso (403). Revisa en developer.tidal.com que tu app tenga los permisos "
+                    "playlists.read, playlists.write y search.read, y vuelve a conectar Tidal. "
+                    "Detalle: %s" % e.body[:300])
+        return ("Spotify negó el acceso (403). Revisa que tu cuenta esté agregada en 'User Management' "
+                "del Dashboard de Spotify y que sea Premium. Detalle: %s" % e.body[:300])
     if e.status == 0:
         return "No hay conexión a internet o el servicio no responde."
     return str(e)

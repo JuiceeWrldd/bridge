@@ -96,6 +96,8 @@
   dialog ul{padding-left:18px;margin:10px 0} dialog li{margin:4px 0}
   .version{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:1px 9px;margin-left:6px;vertical-align:middle}
   .vinc{color:var(--verde);font-weight:600}
+  button.desv{background:none;border:0;color:var(--muted);padding:0 2px;font-size:12px;text-decoration:underline;cursor:pointer}
+  button.desv:hover{color:var(--ink)}
   tr.ya td{opacity:.5}
   .chip.ya{background:var(--soft);color:var(--muted)}
   .destino{display:flex;flex-direction:column;gap:8px;padding:4px 0 6px;width:100%}
@@ -257,10 +259,16 @@ function pintaPlaylists(){
       <input type="checkbox" id="pl-${esc(p.id)}" value="${esc(p.id)}" ${p.legible ? "" : "disabled"}>
       ${img}
       <label for="pl-${esc(p.id)}"><div class="t">${esc(p.nombre)}</div>
-      <div class="small muted">${p.total ?? "?"} canciones · ${esc(p.duenio)}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}${p.vinculo ? ` · <span class="vinc">↔ vinculada con «${esc(p.vinculo.nombre)}» en Tidal</span>` : ""}</div></label>
+      <div class="small muted">${p.total ?? "?"} canciones · ${esc(p.duenio)}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}${p.vinculo ? ` · <span class="vinc">↔ vinculada con «${esc(p.vinculo.nombre)}» en Tidal</span> <button class="desv" data-id="${esc(p.id)}" title="Olvida el vínculo. No borra nada en Tidal ni en Spotify.">Desvincular</button>` : ""}</div></label>
     </div>`;
   }).join("") || `<div class="pl muted">No encontré playlists.</div>`;
   $("#playlists").querySelectorAll("input").forEach(i => i.onchange = contarSel);
+  $("#playlists").querySelectorAll(".desv").forEach(b => b.onclick = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    try{ await api("/api/desvincular", {spotify_id: b.dataset.id}); }catch(e){ return alerta(e.message); }
+    const p = playlists.find(x => x.id === b.dataset.id); if(p) p.vinculo = null;
+    pintaPlaylists();
+  });
   contarSel();
 }
 function seleccionadas(){ return [...$("#playlists").querySelectorAll("input:checked")].map(i => i.value); }
@@ -377,14 +385,15 @@ function aCrear(){
   return analisis.playlists.map((p, pi) => {
     if(!document.querySelector(`.crear-pl[data-p="${pi}"]`).checked) return null;
     const modo = modoDe(pi);
-    let lista = p.canciones.filter(x => x.incluir && x.tidal);
-    if(modo === "sync") lista = lista.filter(x => !x.ya_en_tidal);
+    const lista = p.canciones.filter(x => x.incluir && x.tidal);
     const out = {
       spotify_id: p.id,
       nombre: document.querySelector(`.nombre-pl[data-p="${pi}"]`).value.trim() || p.nombre,
       publica: document.querySelector(`.publica-pl[data-p="${pi}"]`).checked,
       descripcion: "",
       tidal_ids: lista.map(x => x.tidal.id),
+      // en "sync" Tidal ya tiene algunas: el servidor las descuenta; aquí solo se cuentan las nuevas
+      nuevas: modo === "sync" ? lista.filter(x => !x.ya_en_tidal).length : lista.length,
       modo,
     };
     if(modo === "sync"){ out.destino = p.vinculo.tidal_id; out.nombre_destino = p.vinculo.nombre; }
@@ -396,7 +405,7 @@ function aCrear(){
   }).filter(p => p && (p.tidal_ids.length || p.modo !== "nueva"));
 }
 function resumenCrear(){
-  const l = aCrear(); const n = l.reduce((a, p) => a + p.tidal_ids.length, 0);
+  const l = aCrear(); const n = l.reduce((a, p) => a + p.nuevas, 0);
   const sync = l.filter(p => p.modo !== "nueva").length;
   $("#resumen-crear").textContent = l.length ? `${l.length} playlist${l.length>1?"s":""}, ${n} canciones${sync ? " (las repetidas se omiten)" : ""}` : "Nada seleccionado";
   $("#crear").disabled = !l.length || !!poll;
@@ -420,9 +429,9 @@ function pintaCreadas(r){
   show("#paso5");
   $("#creadas").innerHTML = (r.creadas || []).map(c => {
     const det = c.modo === "sincronizada"
-      ? (c.canciones ? `${c.canciones} canciones nuevas agregadas` : "ya estaba al día, no había nada nuevo") + (c.ya_estaban ? ` (${c.ya_estaban} ya estaban)` : "")
+      ? (c.canciones ? `${c.canciones} ${c.canciones === 1 ? "canción nueva agregada" : "canciones nuevas agregadas"}` : "ya estaba al día, no había nada nuevo") + (c.ya_estaban ? ` (${c.ya_estaban} ya ${c.ya_estaban === 1 ? "estaba" : "estaban"})` : "")
       : `playlist nueva con ${c.canciones} canciones`;
-    return `<p><span class="t">${esc(c.nombre)}</span> — ${det}${c.duplicadas ? ` · ${c.duplicadas} repetidas omitidas` : ""} · <a href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en Tidal</a></p>`;
+    return `<p><span class="t">${esc(c.nombre)}</span> — ${det}${c.duplicadas ? ` · ${c.duplicadas} ${c.duplicadas === 1 ? "repetida omitida" : "repetidas omitidas"}` : ""} · <a href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en Tidal</a></p>`;
   }).join("") + `<p class="small muted">Quedaron vinculadas: la próxima vez que las analices, Bridge solo agregará lo nuevo.</p>`;
   playlists = []; cargarPlaylists();
   $("#paso5").scrollIntoView({behavior:"smooth"});
