@@ -1,9 +1,10 @@
-# Bridge · Spotify → Tidal
+# Bridge · Spotify ⇄ Tidal
 
-Pasa tus playlists de Spotify a Tidal desde tu PC. Hecho por [JuiceeWrldd](https://github.com/JuiceeWrldd). No usa servidores de nadie: la app corre en tu computador (`http://127.0.0.1:8888`) y habla directo con Spotify y Tidal con tus propias credenciales.
+Pasa tus playlists entre Spotify y Tidal, en las dos direcciones, desde tu PC. Hecho por [JuiceeWrldd](https://github.com/JuiceeWrldd). No usa servidores de nadie: la app corre en tu computador (`http://127.0.0.1:8888`) y habla directo con Spotify y Tidal con tus propias credenciales.
 
-- **Spotify:** solo lectura. Bridge nunca cambia nada en tu Spotify.
-- **Tidal:** crea playlists nuevas y agrega canciones a las que vinculaste. Solo quita canciones cuando tú lo pides, con confirmación, y nunca borra playlists.
+- **Spotify → Tidal:** en Spotify solo lee. En Tidal crea playlists nuevas y agrega canciones a las que vinculaste; solo quita canciones cuando tú lo pides, con confirmación.
+- **Tidal → Spotify:** en Tidal solo lee. En Spotify crea playlists nuevas (privadas, salvo que marques Pública) y agrega canciones a las que vinculaste. Nunca quita nada en Spotify.
+- Bridge nunca borra playlists.
 - Tus sesiones quedan guardadas solo en la carpeta `data/` de la app.
 
 ---
@@ -75,9 +76,20 @@ Pasa tus playlists de Spotify a Tidal desde tu PC. Hecho por [JuiceeWrldd](https
 
 Las canciones que ya emparejó quedan guardadas en `data/cache_tidal.json`, así que la segunda vez es mucho más rápido.
 
+## Tidal → Spotify
+
+1. Arriba del paso 2 elige **Tidal → Spotify**. Bridge recuerda la última dirección que usaste.
+2. La primera vez, Bridge te pedirá **desconectar y volver a conectar Spotify**: así Spotify le da el permiso de crear playlists (las sesiones de versiones anteriores solo podían leer). No hay que cambiar nada en el Dashboard de Spotify.
+3. Aparecen tus playlists de Tidal. Si alguna no aparece (por ejemplo, una playlist de otra persona o editorial de Tidal), pega su enlace abajo y pulsa **Agregar a la lista**.
+4. Analiza, revisa el semáforo y pulsa **Pasar a Spotify**. La sincronización funciona igual que en la otra dirección.
+
+Notas:
+- En Spotify, Bridge busca por código ISRC canción por canción (Spotify no acepta varios códigos a la vez), así que analizar playlists grandes toma un poco más.
+- Quitar canciones que ya no están en Tidal todavía no está disponible hacia Spotify.
+
 ## Sincronizar (agregar solo lo nuevo)
 
-Cada vez que pasas una playlist, Bridge recuerda a cuál de Tidal corresponde (en `data/vinculos.json`). En la lista aparece como **↔ vinculada**.
+Cada vez que pasas una playlist, Bridge recuerda a cuál corresponde en el destino (en `data/vinculos.json` para Spotify → Tidal y `data/vinculos_t2s.json` para Tidal → Spotify). En la lista aparece como **↔ vinculada**.
 
 1. Agrega canciones en Spotify cuando quieras.
 2. En Bridge pulsa **Seleccionar vinculadas** (o marca la que quieras) y **Analizar en Tidal**.
@@ -114,11 +126,12 @@ El botón de arriba a la derecha cambia entre tema **automático** (sigue el mod
 ```
 iniciar.bat / iniciar.py   arranque
 puente/server.py           servidor local (solo escucha en 127.0.0.1)
-puente/spotify.py          lectura de Spotify
-puente/tidal.py            búsqueda y creación en Tidal (API oficial v2)
+puente/spotify.py          Spotify: leer, buscar, crear y llenar playlists
+puente/tidal.py            Tidal: leer, buscar, crear, llenar y quitar (API oficial v2)
+puente/plataformas.py      une Spotify y Tidal como "origen" y "destino" para las dos direcciones
 puente/matcher.py          emparejamiento y semáforo
 puente/jobs.py             procesos en segundo plano
 static/index.html          la interfaz
 ```
 
-Está preparada para agregar más plataformas (YouTube, Tidal → Spotify) como módulos nuevos.
+Para agregar otra plataforma (por ejemplo YouTube Music) basta un módulo nuevo y su origen/destino en `plataformas.py`.

@@ -77,41 +77,54 @@ def save_tokens(provider, tokens):
         _write_json(path, allt)
 
 
-# ---------- vínculos Spotify -> Tidal (para sincronizar) ----------
-def _links_path():
-    return os.path.join(DATA_DIR, "vinculos.json")
+# ---------- vínculos para sincronizar ----------
+# Una playlist de origen recuerda su pareja en el destino. Un archivo por dirección:
+#   vinculos.json      Spotify -> Tidal  (nombre original, se mantiene por compatibilidad)
+#   vinculos_t2s.json  Tidal -> Spotify
+_LINK_FILES = {"s2t": "vinculos.json", "t2s": "vinculos_t2s.json"}
+_CACHE_FILES = {"s2t": "cache_tidal.json", "t2s": "cache_spotify.json"}
 
 
-def load_links():
+def _links_path(direccion):
+    return os.path.join(DATA_DIR, _LINK_FILES[direccion])
+
+
+def load_links(direccion="s2t"):
     with _lock:
-        return _read_json(_links_path(), {})
+        links = _read_json(_links_path(direccion), {})
+    for v in links.values():  # los vínculos de la versión 1.2 guardaban "tidal_id"
+        v.setdefault("destino_id", v.get("tidal_id"))
+    return links
 
 
-def save_link(spotify_id, tidal_id, nombre):
+def save_link(direccion, origen_id, destino_id, nombre):
     with _lock:
-        links = _read_json(_links_path(), {})
-        links[spotify_id] = {"tidal_id": tidal_id, "nombre": nombre, "actualizado": time.strftime("%Y-%m-%d %H:%M")}
-        _write_json(_links_path(), links)
+        links = _read_json(_links_path(direccion), {})
+        links[origen_id] = {"destino_id": destino_id, "nombre": nombre, "actualizado": time.strftime("%Y-%m-%d %H:%M")}
+        _write_json(_links_path(direccion), links)
 
 
-def remove_link(spotify_id):
+def remove_link(direccion, origen_id):
     with _lock:
-        links = _read_json(_links_path(), {})
-        if links.pop(spotify_id, None) is not None:
-            _write_json(_links_path(), links)
+        links = _read_json(_links_path(direccion), {})
+        if links.pop(origen_id, None) is not None:
+            _write_json(_links_path(direccion), links)
 
 
 class MatchCache:
-    """Recuerda canciones ya emparejadas para no gastar búsquedas repitiendo."""
+    """Recuerda canciones ya emparejadas para no gastar búsquedas repitiendo (una por dirección)."""
 
-    def __init__(self):
-        self.path = os.path.join(DATA_DIR, "cache_tidal.json")
+    def __init__(self, direccion="s2t"):
+        self.path = os.path.join(DATA_DIR, _CACHE_FILES[direccion])
         self.data = _read_json(self.path, {})
         self.lock = threading.Lock()
 
     def get(self, key):
         with self.lock:
-            return self.data.get(key)
+            v = self.data.get(key)
+        if v and "dst" not in v and "tidal" in v:  # formato de versiones anteriores
+            v = dict(v, dst=v["tidal"])
+        return v
 
     def put(self, key, value):
         with self.lock:

@@ -1,4 +1,6 @@
-"""Decide qué canción de TIDAL corresponde a cada canción de Spotify.
+"""Decide qué canción del destino corresponde a cada canción del origen (Spotify ⇄ Tidal).
+
+Los motivos usan {O} (origen) y {D} (destino); jobs.py los reemplaza por el nombre real.
 
 Orden de intentos:
   1. ISRC (código único de la grabación): coincidencia exacta -> verde.
@@ -87,8 +89,9 @@ def artist_score(src_artists, cand_artists):
             if a and b and (a in b or b in a):
                 s = max(s, 0.9)
             best = max(best, s)
-    # el artista principal pesa más
-    main = max(sim(src[0], b) for b in cand)
+    # el artista principal pesa más. Se mira en los dos sentidos porque cada plataforma ordena
+    # distinto a los artistas invitados (Tidal: "Liz, Eddy Herrera"; Spotify: "Eddy Herrera").
+    main = max(max(sim(src[0], b) for b in cand), max(sim(a, cand[0]) for a in src))
     return 0.6 * main + 0.4 * best
 
 
@@ -115,17 +118,25 @@ def score(src, cand):
 
     tags_src = version_tags(src["titulo"] + " " + src.get("album", ""))
     tags_cand = version_tags(cand["titulo"] + " " + cand.get("version", ""))
+    # los covers a veces solo se delatan en el nombre del artista ("CoverZounds", "Tribute Band", "Karaoke Hits")
+    tags_cand |= version_tags(" ".join(cand.get("artistas") or [])) & {"cover", "karaoke"}
     extra = tags_cand - tags_src
     missing = tags_src - tags_cand
+    if extra & {"cover", "karaoke"}:
+        total = min(total, 0.55)  # un cover o karaoke nunca se marca solo
     if extra:
         total -= 0.25
-        reasons.append("En Tidal parece versión distinta: " + ", ".join(sorted(extra)))
+        reasons.append("En {D} parece versión distinta: " + ", ".join(sorted(extra)))
     if missing:
         total -= 0.15
-        reasons.append("En Spotify es versión " + ", ".join(sorted(missing)) + " y en Tidal no lo dice")
+        reasons.append("En {O} es versión " + ", ".join(sorted(missing)) + " y en {D} no lo dice")
     if t < 0.8:
         reasons.append("El título no coincide del todo")
-    if a < 0.7:
+    if a < 0.5:
+        # mismo título pero de otra persona: casi siempre es un cover. Nunca se marca sola.
+        total = min(total, 0.55)
+        reasons.append("Es de otro artista (posible cover o versión de otra persona)")
+    elif a < 0.7:
         reasons.append("El artista no coincide del todo")
     if diff > 5 and src.get("duracion") and cand.get("duracion"):
         reasons.append("Duración distinta (%d s de diferencia)" % diff)
@@ -150,7 +161,7 @@ def classify_search(src, candidates):
         if s > best_score:
             best, best_score, best_reasons = c, s, r
     if best is None:
-        return ROJO, None, 0.0, ["No apareció en la búsqueda de Tidal"]
+        return ROJO, None, 0.0, ["No apareció en la búsqueda de {D}"]
     if best_score >= 0.86 and not best_reasons:
         return VERDE, best, best_score, ["Encontrada por búsqueda (título, artista y duración coinciden)"]
     if best_score >= 0.6:
@@ -172,9 +183,16 @@ def search_queries(src):
     # si el título original tenía info de versión (live, remix), inclúyela
     if version_tags(src["titulo"]):
         queries.insert(0, "%s %s" % (artist, norm(src["titulo"])))
+    # "Gigi D'Agostino L'Amour Toujours": algunos buscadores fallan con el apóstrofo
+    con_variantes = []
+    for q in queries:
+        con_variantes.append(q)
+        if "'" in q:  # justo después de la original, antes de pasar a búsquedas más amplias
+            con_variantes += [q.replace("'", " "), q.replace("'", "")]
+    queries = con_variantes
     seen, out = set(), []
     for q in queries:
-        q = q.strip()
+        q = re.sub(r"\s+", " ", q).strip()
         if q and q not in seen:
             seen.add(q)
             out.append(q)

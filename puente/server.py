@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, jobs, storage
 from .http_util import ApiError
+from .plataformas import direcciones
 from .spotify import Spotify
-from . import tidal as tidal_mod
 from .tidal import Tidal
 
 STATIC = os.path.join(storage.BASE_DIR, "static")
@@ -22,7 +22,8 @@ class App:
         self.spotify = Spotify(self.cfg["spotify"])
         self.tidal = Tidal(self.cfg["tidal"])
         self.job = None
-        self.playlist_names = {}
+        self.dirs = direcciones(self.spotify, self.tidal)
+        self.playlist_names = {"s2t": {}, "t2s": {}}
 
     def client(self, name):
         return {"spotify": self.spotify, "tidal": self.tidal}.get(name)
@@ -31,9 +32,11 @@ class App:
         def info(c):
             return {"configurado": c.configured(), "conectado": c.connected(), "usuario": c.user() if c.connected() else None,
                     "redirect_uri": c.redirect_uri}
+        sp = info(self.spotify)
+        sp["puede_escribir"] = self.spotify.connected() and self.spotify.can_write()
         return {
             "version": __version__,
-            "spotify": info(self.spotify),
+            "spotify": sp,
             "tidal": info(self.tidal),
             "trabajo": self.job.snapshot(with_result=False) if self.job else None,
         }
@@ -117,17 +120,32 @@ def make_handler(app):
                 return self._redirect(c.login_url())
             if path == "/api/estado":
                 return self._send(200, app.status())
-            if path == "/api/spotify/playlists":
+            if path == "/api/playlists":
+                d = query.get("dir", "s2t")
+                if d not in app.dirs:
+                    return self._send(400, {"error": "dirección no válida"})
+                origen = app.dirs[d][0]
+                aviso = None
                 try:
-                    pls = app.spotify.playlists()
+                    pls = origen.playlists()
                 except ApiError as e:
-                    return self._send(502, {"error": jobs._friendly(e)})
-                app.playlist_names = {p["id"]: p["nombre"] for p in pls}
-                links = storage.load_links()
+                    if d != "t2s":
+                        return self._send(502, {"error": jobs._friendly(e)})
+                    pls = []  # sin lista de Tidal igual se puede pegar el enlace de una playlist
+                    aviso = "No pude leer tu lista de playlists de Tidal (%s). Pega el enlace de la que quieras pasar." % str(e)[:160]
+                # las que se pegaron por enlace en esta sesión siguen apareciendo
+                vistos = {p["id"] for p in pls}
+                for pid, extra in app.playlist_names[d].items():
+                    if isinstance(extra, dict) and pid not in vistos:
+                        pls.append(dict(extra))
+                for p in pls:
+                    if not isinstance(app.playlist_names[d].get(p["id"]), dict):
+                        app.playlist_names[d][p["id"]] = p["nombre"]
+                links = storage.load_links(d)
                 for p in pls:
                     link = links.get(p["id"])
-                    p["vinculo"] = {"nombre": link.get("nombre", ""), "tidal_id": link["tidal_id"]} if link else None
-                return self._send(200, {"playlists": pls})
+                    p["vinculo"] = {"nombre": link.get("nombre", ""), "destino_id": link["destino_id"]} if link else None
+                return self._send(200, {"playlists": pls, "aviso": aviso})
             if path == "/api/trabajo":
                 return self._send(200, app.job.snapshot() if app.job else {"estado": "ninguno"})
             return self._send(404, {"error": "no encontrado"})
@@ -143,48 +161,84 @@ def make_handler(app):
             path = urllib.parse.urlparse(self.path).path
             busy = app.job and app.job.estado == "corriendo"
 
+            d = body.get("direccion", "s2t")
+            if d not in app.dirs:
+                return self._send(400, {"error": "dirección no válida"})
+            origen, destino = app.dirs[d]
+
+            if path == "/api/playlist-por-enlace":  # solo Tidal → Spotify
+                if d != "t2s":
+                    return self._send(400, {"error": "Solo disponible para Tidal → Spotify"})
+                try:
+                    info = origen.info_por_enlace(str(body.get("enlace") or ""))
+                except ApiError as e:
+                    if e.status in (403, 404):
+                        return self._send(404, {"error": "No encontré esa playlist en Tidal, o no es pública ni tuya."})
+                    return self._send(502, {"error": jobs._friendly(e)})
+                if not info:
+                    return self._send(400, {"error": "Ese no parece un enlace de playlist de Tidal. "
+                                                     "En Tidal: Compartir → Copiar enlace."})
+                app.playlist_names[d][info["id"]] = info  # se recuerda con sus datos para la lista
+                link = storage.load_links(d).get(info["id"])
+                info = dict(info, vinculo={"nombre": link.get("nombre", ""), "destino_id": link["destino_id"]} if link else None)
+                return self._send(200, {"playlist": info})
+            if path == "/api/buscar":  # búsqueda a mano desde la revisión
+                q = str(body.get("q") or "").strip()[:200]
+                if not q:
+                    return self._send(400, {"error": "Escribe qué buscar"})
+                try:
+                    cands = destino.search(q)
+                except ApiError as e:
+                    return self._send(502, {"error": jobs._friendly(e)})
+                return self._send(200, {"canciones": cands[:10]})
             if path == "/api/analizar":
                 if busy:
                     return self._send(409, {"error": "Ya hay un proceso en curso"})
                 ids = [i for i in body.get("playlists", []) if isinstance(i, str)]
                 if not ids:
                     return self._send(400, {"error": "Elige al menos una playlist"})
-                app.job = jobs.start_analyze(app.spotify, app.tidal, ids, app.playlist_names)
+                if d == "t2s" and not app.spotify.can_write():
+                    return self._send(400, {"error": "Para pasar a Spotify, Bridge necesita permiso para crear playlists. "
+                                                     "Desconecta Spotify y vuelve a conectarlo (arriba, paso 1)."})
+                names = {k: (v["nombre"] if isinstance(v, dict) else v) for k, v in app.playlist_names[d].items()}
+                app.job = jobs.start_analyze(d, origen, destino, ids, names)
                 return self._send(200, {"ok": True})
             if path == "/api/crear":
                 if busy:
                     return self._send(409, {"error": "Ya hay un proceso en curso"})
                 pls = []
                 for p in body.get("playlists", []):
-                    ids = [str(t) for t in p.get("tidal_ids", []) if t]
+                    ids = [str(t) for t in p.get("ids", []) if t]
                     name = str(p.get("nombre") or "").strip()
-                    destino = None
+                    destino_id = None
                     if p.get("destino"):
-                        destino = tidal_mod.playlist_id_from_text(str(p["destino"]))
-                        if not destino:
-                            return self._send(400, {"error": "El enlace de Tidal de «%s» no es válido. "
-                                                             "Cópialo desde Tidal con Compartir → Copiar enlace." % name})
-                    if name and (ids or destino):
-                        pls.append({"nombre": name, "descripcion": str(p.get("descripcion") or ""),
-                                    "publica": bool(p.get("publica")), "tidal_ids": ids,
-                                    "spotify_id": str(p.get("spotify_id") or "") or None,
-                                    "destino": destino, "nombre_destino": str(p.get("nombre_destino") or "")})
+                        destino_id = destino.parse_id(str(p["destino"]))
+                        if not destino_id:
+                            return self._send(400, {"error": "El enlace de %s de «%s» no es válido. "
+                                                             "Cópialo desde %s con Compartir → Copiar enlace."
+                                                             % (destino.nombre, name, destino.nombre)})
+                    if name and (ids or destino_id):
+                        pls.append({"nombre": name, "publica": bool(p.get("publica")), "ids": ids,
+                                    "origen_id": str(p.get("origen_id") or "") or None,
+                                    "destino_id": destino_id, "nombre_destino": str(p.get("nombre_destino") or "")})
                 if not pls:
                     return self._send(400, {"error": "No hay canciones para pasar"})
-                app.job = jobs.start_create(app.tidal, pls)
+                app.job = jobs.start_create(d, destino, pls)
                 return self._send(200, {"ok": True})
             if path == "/api/borrar":
                 if busy:
                     return self._send(409, {"error": "Ya hay un proceso en curso"})
-                destino = tidal_mod.playlist_id_from_text(str(body.get("destino") or ""))
+                if not destino.puede_quitar:
+                    return self._send(400, {"error": "Quitar canciones aún no está disponible en %s" % destino.nombre})
+                destino_id = destino.parse_id(str(body.get("destino") or ""))
                 items = [{"id": str(it.get("id")), "item_id": str(it.get("item_id"))}
                          for it in body.get("items", []) if it.get("id") and it.get("item_id")]
-                if not destino or not items:
+                if not destino_id or not items:
                     return self._send(400, {"error": "No hay canciones para quitar"})
-                app.job = jobs.start_remove(app.tidal, destino, str(body.get("nombre") or "la playlist"), items)
+                app.job = jobs.start_remove(d, destino, destino_id, str(body.get("nombre") or "la playlist"), items)
                 return self._send(200, {"ok": True})
             if path == "/api/desvincular":
-                storage.remove_link(str(body.get("spotify_id") or ""))
+                storage.remove_link(d, str(body.get("origen_id") or ""))
                 return self._send(200, {"ok": True})
             if path == "/api/cancelar":
                 if app.job:

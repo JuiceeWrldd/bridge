@@ -1,4 +1,10 @@
-"""Lectura de playlists y canciones de Spotify (solo lectura: nunca modifica nada en Spotify)."""
+"""Spotify: leer playlists (Spotify → Tidal) y crear/llenar playlists (Tidal → Spotify).
+
+En la dirección Spotify → Tidal solo lee. Escribe únicamente cuando pasas algo de Tidal a Spotify,
+y solo crea playlists nuevas o agrega canciones a playlists tuyas.
+"""
+import re
+
 from . import http_util, storage
 from .oauth import OAuthClient
 
@@ -10,15 +16,27 @@ class Spotify(OAuthClient):
     name = "spotify"
     auth_url = "https://accounts.spotify.com/authorize"
     token_url = "https://accounts.spotify.com/api/token"
-    scopes = "playlist-read-private playlist-read-collaborative user-library-read"
+    scopes = ("playlist-read-private playlist-read-collaborative user-library-read "
+              "playlist-modify-private playlist-modify-public")
+    WRITE_SCOPES = ("playlist-modify-private", "playlist-modify-public")
+    ADD_BATCH = 100
 
-    def _get(self, path_or_url, params=None):
+    def _call(self, method, path_or_url, params=None, body=None):
         url = path_or_url if path_or_url.startswith("http") else API + path_or_url
         return http_util.request(
-            "GET", url, params=params,
+            method, url, params=params, json_body=body,
             headers={"Authorization": "Bearer " + self.access_token()},
             min_interval=0.1,
         )
+
+    def _get(self, path_or_url, params=None):
+        return self._call("GET", path_or_url, params)
+
+    def can_write(self):
+        """¿La sesión actual tiene permiso para crear playlists? (las sesiones viejas no lo tienen)."""
+        t = storage.load_tokens(self.name) or {}
+        granted = set((t.get("scope") or "").split())
+        return all(s in granted for s in self.WRITE_SCOPES)
 
     def after_login(self):
         me = self._get("/me")
@@ -75,6 +93,66 @@ class Spotify(OAuthClient):
                 tracks.append(_simplify(t))
             url = page.get("next")
         return tracks
+
+
+    # ---------- escribir (solo Tidal → Spotify) ----------
+    def search_tracks(self, query, limit=10, market=None):
+        # Desde 2026 el modo desarrollo de Spotify devuelve como máximo 10 resultados por búsqueda.
+        # El país va explícito (p. ej. "CO"): "from_token" exige un permiso extra (user-read-private)
+        # y Spotify responde 403 "Insufficient client scope".
+        params = {"q": query, "type": "track", "limit": min(limit, 10)}
+        if market:
+            params["market"] = market
+        resp = self._get("/search", params) or {}
+        return [_simplify(t) for t in ((resp.get("tracks") or {}).get("items") or []) if t]
+
+    def tracks_by_isrc(self, isrcs, market=None):
+        """{isrc: [canciones]}. Spotify no busca varios ISRC a la vez: es una búsqueda por código."""
+        found = {}
+        for code in isrcs:
+            hits = [t for t in self.search_tracks("isrc:%s" % code, market=market) if (t.get("isrc") or "") == code.upper()]
+            if hits:
+                found[code.upper()] = hits
+        return found
+
+    def create_playlist(self, name, description="", public=False):
+        body = {"name": name[:100], "public": bool(public)}
+        if description:
+            body["description"] = description[:300]
+        resp = self._call("POST", "/me/playlists", body=body) or {}
+        return resp.get("id")
+
+    def add_tracks(self, playlist_id, track_ids, on_progress=None):
+        done = 0
+        for i in range(0, len(track_ids), self.ADD_BATCH):
+            chunk = track_ids[i:i + self.ADD_BATCH]
+            self._call("POST", "/playlists/%s/items" % playlist_id,
+                       body={"uris": ["spotify:track:%s" % t for t in chunk]})
+            done += len(chunk)
+            if on_progress:
+                on_progress(done)
+        return done
+
+    def playlist_name(self, playlist_id):
+        resp = self._get("/playlists/%s" % playlist_id, {"fields": "name"}) or {}
+        return resp.get("name") or ""
+
+    def playlist_items(self, playlist_id):
+        """Para sincronizar: [{"id", "item_id"}] de una playlist tuya en Spotify."""
+        return [{"id": t["id"], "item_id": None} for t in self.playlist_tracks(playlist_id)
+                if t.get("tipo") == "track" and t.get("id")]
+
+
+_SP_ID = re.compile(r"(?:open\.spotify\.com/(?:intl-[a-z-]+/)?playlist/|spotify:playlist:)([A-Za-z0-9]{22})")
+
+
+def playlist_id_from_text(text):
+    """Saca el id de un enlace de Spotify (open.spotify.com/playlist/<id> o spotify:playlist:<id>)."""
+    text = (text or "").strip()
+    m = _SP_ID.search(text)
+    if m:
+        return m.group(1)
+    return text if re.fullmatch(r"[A-Za-z0-9]{22}", text) else None
 
 
 def _simplify(t):
