@@ -118,6 +118,8 @@
   .pegar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
   .pegar input{flex:1;min-width:280px}
   .rep-lista{margin:6px 0 2px 14px;padding:8px 12px;border-left:3px solid var(--line);background:var(--soft2);border-radius:6px}
+  .cerrado{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:10}
+  .cerrado.oculto{display:none}
   .linea-filtros{display:flex;gap:12px;align-items:center;flex-wrap:wrap;width:100%}
   @media (max-width:760px){.servicios{grid-template-columns:1fr} header,main{padding-left:16px;padding-right:16px}}
 </style>
@@ -128,6 +130,7 @@
   <div class="acciones">
     <button class="icono" id="btn-tema" title="Cambiar tema"></button>
     <button class="icono" id="btn-acerca">Acerca de</button>
+    <button class="icono" id="btn-cerrar" title="Apaga Bridge en este PC">Cerrar Bridge</button>
   </div>
 </header>
 <main>
@@ -197,6 +200,15 @@
   <span>Hecho por <a href="https://github.com/JuiceeWrldd" target="_blank" rel="noopener">JuiceeWrldd</a></span>
 </footer>
 
+<dialog id="dlg-cerrar">
+  <h3>¿Cerrar Bridge?</h3>
+  <p id="cerrar-texto"></p>
+  <div class="fila" style="justify-content:flex-end"><button class="sec" id="cerrar-no">Seguir en Bridge</button><button class="peligro" id="cerrar-si">Cerrar igual</button></div>
+</dialog>
+<div class="cerrado oculto" id="cerrado">
+  <h2>Bridge se cerró</h2>
+  <p class="muted">Ya puedes cerrar esta ventana. Para volver a usarlo, ábrelo desde el acceso directo «Bridge» (o con iniciar.bat).</p>
+</div>
 <dialog id="acerca">
   <h3>Bridge <span class="version" id="ver-acerca"></span></h3>
   <p class="muted" style="margin-top:0">Pasa tus playlists entre Spotify y Tidal, en las dos direcciones, desde tu propio PC.</p>
@@ -797,6 +809,57 @@ $("#btn-tema").onclick = () => {
 mq.addEventListener("change", aplicaTema);
 aplicaTema();
 $("#btn-acerca").onclick = () => $("#acerca").showModal();
+
+// ---------------- cerrar Bridge y avisar que la ventana sigue abierta
+// Cada ventana manda un latido: con el acceso directo, Bridge se apaga solo unos segundos
+// después de cerrar la última ventana (nunca con un análisis o una transferencia en curso).
+const CLIENTE = Math.random().toString(36).slice(2) + Date.now().toString(36);
+let cerrando = false, fallosLatido = 0;
+async function latido(){
+  if(cerrando) return;
+  try{ await api("/api/latido", {cliente: CLIENTE}); fallosLatido = 0; }
+  catch(e){
+    // Solo cuenta si el servidor no contesta (TypeError de red). Un error HTTP (p. ej. un Bridge
+    // viejo que aún no conoce /api/latido) no significa que esté cerrado.
+    if(e instanceof TypeError){ if(++fallosLatido >= 2) mostrarCerrado(); }
+    else fallosLatido = 0;
+  }
+}
+function mostrarCerrado(){
+  cerrando = true; clearInterval(poll); poll = null;
+  show("#cerrado");
+  document.title = "Bridge (cerrado)";  // para que el acceso directo no traiga esta ventana
+}
+setInterval(latido, 15000);
+latido();
+document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") latido(); });
+window.addEventListener("pagehide", () => {
+  if(cerrando) return;
+  try{ navigator.sendBeacon("/api/adios", new Blob([JSON.stringify({cliente: CLIENTE})], {type: "application/json"})); }catch(e){}
+});
+async function cerrarBridge(forzar){
+  try{
+    await api("/api/cerrar", {forzar});
+  }catch(e){
+    if(!forzar && /en curso/.test(e.message)) return pedirCierre(true);
+    return alerta(e.message);
+  }
+  $("#dlg-cerrar").close();
+  mostrarCerrado();
+  setTimeout(() => window.close(), 300);  // en la ventana tipo app se cierra sola; si no, queda el aviso
+}
+function pedirCierre(enCurso){
+  if(!enCurso) return cerrarBridge(false);
+  $("#cerrar-texto").textContent = "Hay un análisis o una transferencia en curso. Si cierras ahora se cancela: lo que ya se agregó queda agregado y lo demás no se pasa.";
+  $("#dlg-cerrar").showModal();
+}
+$("#btn-cerrar").onclick = async () => {
+  let enCurso = !!poll;
+  try{ const t = await api("/api/trabajo"); enCurso = t.estado === "corriendo"; }catch(e){}
+  pedirCierre(enCurso);
+};
+$("#cerrar-no").onclick = () => $("#dlg-cerrar").close();
+$("#cerrar-si").onclick = () => cerrarBridge(true);
 
 cargarEstado().then(() => {
   if(estado && estado.version){ $("#ver-pie").textContent = "v" + estado.version; $("#ver-acerca").textContent = "v" + estado.version; }

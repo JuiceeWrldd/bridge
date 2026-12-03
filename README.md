@@ -57,6 +57,20 @@ Pasa tus playlists entre Spotify y Tidal, en las dos direcciones, desde tu PC. H
 
 4. Guarda el archivo y vuelve a abrir **`iniciar.bat`**. Se abre el navegador con Bridge.
 
+## 4b. Abrir Bridge como app (sin ventana negra)
+
+Haz doble clic en **`crear_acceso_directo.bat`** una vez. Pone un acceso directo **Bridge**, con su ícono del puente, en el Escritorio y en el menú Inicio. Si algún día lo borras, vuelve a hacer doble clic en ese archivo y se crea de nuevo.
+
+Al abrir Bridge desde ese acceso directo:
+
+- **No hay ventana negra.** Lo que antes salía en la consola queda en `data/bridge.log`. El archivo no crece sin límite: al llegar a 512 KB empieza uno nuevo y se guarda solo una copia anterior.
+- **Se abre en su propia ventana** de Edge o Chrome, sin pestañas ni barra de direcciones y con su ícono en la barra de tareas. Si no hay ninguno de los dos, se abre en tu navegador por defecto.
+- **Una sola instancia.** Si Bridge ya está abierto y vuelves a darle al acceso directo, solo trae su ventana al frente; no arranca otro servidor.
+- **Se cierra solo.** Al cerrar la ventana, Bridge se apaga a los pocos segundos. Nunca lo hace mientras haya un análisis o una transferencia en curso: espera a que termine. Mientras inicias sesión en Spotify o Tidal tampoco se apaga.
+- **Botón "Cerrar Bridge"**, arriba a la derecha. Si hay algo en curso, pide confirmación antes de cerrar; lo que ya se agregó queda agregado.
+
+`iniciar.bat` sigue funcionando igual que antes, con consola, para cuando quieras ver los mensajes. Abierto así, Bridge no se apaga solo: se cierra cerrando la ventana negra o con el botón "Cerrar Bridge".
+
 > `config.json` y la carpeta `data/` tienen tus claves y sesiones. No los subas a GitHub: el `.gitignore` ya los excluye.
 
 ## 5. Usarla
@@ -135,6 +149,7 @@ En la lista cada vínculo muestra cuándo se actualizó por última vez: "↔ vi
 | Error al conectar Tidal | Revisa la Client ID, el Secret y la redirect URI de Tidal. Si Tidal no acepta `127.0.0.1`, registra `http://localhost:8888/callback/tidal` y cambia lo mismo en `config.json`. |
 | `invalid_scope` (Tidal) | Activa en tu app de Tidal los permisos de la sección 3. |
 | "La sesión venció" | Pulsa Desconectar y vuelve a conectar. |
+| El acceso directo no abre nada | Mira `data/bridge.log`. Si el puerto está ocupado por otro programa, Bridge avisa con un cuadro de mensaje. Prueba también con `iniciar.bat` para ver la consola. |
 | El puerto 8888 está ocupado | Cambia `"puerto"` en `config.json` y las dos redirect URIs (aquí y en los dashboards) al nuevo número. |
 
 ## Apariencia
@@ -144,8 +159,11 @@ El botón de arriba a la derecha cambia entre tema **automático** (sigue el mod
 ## Estructura
 
 ```
-iniciar.bat / iniciar.py   arranque
+iniciar.bat / iniciar.py   arranque (iniciar.py --app: modo app, sin consola)
+crear_acceso_directo.bat   crea el acceso directo «Bridge» en el Escritorio y el menú Inicio
 puente/server.py           servidor local (solo escucha en 127.0.0.1)
+puente/escritorio.py       modo app: ventana de Edge/Chrome, una sola instancia, registro y apagado automático
+puente/icono.py            dibuja el ícono del puente (.ico)
 puente/spotify.py          Spotify: leer, buscar, crear y llenar playlists
 puente/tidal.py            Tidal: leer, buscar, crear, llenar y quitar (API oficial v2)
 puente/plataformas.py      une Spotify y Tidal como "origen" y "destino" para las dos direcciones

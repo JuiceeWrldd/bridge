@@ -20,7 +20,12 @@ puente/matcher.py      emparejamiento (ISRC primero, luego búsqueda por texto) 
 tests/                 pruebas con unittest (librería estándar)
 puente/spotify.py      cliente de Spotify
 puente/tidal.py        cliente de Tidal (API oficial v2, JSON:API)
-puente/server.py       servidor HTTP y endpoints /api/*
+puente/server.py       servidor HTTP y endpoints /api/*. main(modo_app) arranca Bridge
+puente/escritorio.py   modo app (acceso directo): registro en data/bridge.log, ventana --app de Edge/Chrome,
+                       instancia única (bridge_responde, traer_ventana) y Vigia (apagado automático)
+puente/icono.py        dibuja el ícono del puente y lo guarda como .ico (PNG dentro del .ico)
+crear_acceso_directo.py  crea/recrea Bridge.lnk en Escritorio y menú Inicio (pythonw iniciar.py --app);
+                       genera static/bridge.ico (no va en git)
 puente/storage.py      config, sesiones, vínculos y caché (en data/)
 puente/oauth.py        OAuth con PKCE
 puente/http_util.py    peticiones HTTP y ApiError
@@ -46,6 +51,19 @@ destino y se agregan solo las que faltan (nunca se quitan las que sobran). Los v
 - La búsqueda es `GET /searchResults?filter[query]=...&countryCode=..&include=tracks`. La forma vieja con el texto en la ruta da 400.
 - `GET /tracks?filter[id]=...` puede devolver menos canciones de las pedidas y dejar el resto en `links.next`: hay que seguir las páginas.
 - Algunas canciones dan 404 en `/tracks`, pero sí vienen dentro de la playlist con `include=items` en `/playlists/{id}/relationships/items`.
+
+## Modo app (acceso directo)
+
+- `iniciar.bat` = consola y navegador por defecto, sin apagado automático (como siempre). `pythonw iniciar.py --app`
+  = sin consola; lo que se imprime va a `data/bridge.log` (rota a 512 KB, 1 copia).
+- El servidor pide el puerto en exclusiva (`Servidor`, SO_EXCLUSIVEADDRUSE): un segundo arranque falla al abrir el
+  puerto, comprueba con `/api/estado` que sea Bridge y solo trae o abre la ventana.
+- La página manda `/api/latido` cada 15 s y `/api/adios` al cerrarse; `/login/` avisa que la ventana sale a iniciar
+  sesión. `Vigia` apaga a los 8 s sin ventanas, **nunca con un trabajo en curso**. `/api/cerrar` es el botón
+  "Cerrar Bridge" (409 si hay algo en curso y no viene `forzar`).
+- La página solo muestra "Bridge se cerró" si el servidor no contesta (error de red), no ante un error HTTP.
+- Al probar ventanas reales, nunca buscar ni cerrar ventanas solo por el título: el usuario puede tener Bridge
+  abierto en su navegador. Comprobar el proceso y que la ventana sea nueva.
 
 ## Reglas
 

@@ -4,3 +4,4 @@ config.json.tmp
 data/
 __pycache__/
 *.pyc
+static/bridge.ico

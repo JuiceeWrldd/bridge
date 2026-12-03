@@ -1,12 +1,13 @@
 """Servidor local: solo escucha en 127.0.0.1 (tu PC), nunca en la red."""
 import json
 import os
+import socket
 import threading
+import time
 import urllib.parse
-import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, jobs, storage
+from . import __version__, escritorio, jobs, storage
 from .http_util import ApiError
 from .plataformas import direcciones
 from .spotify import Spotify
@@ -24,6 +25,11 @@ class App:
         self.job = None
         self.dirs = direcciones(self.spotify, self.tidal)
         self.playlist_names = {"s2t": {}, "t2s": {}}
+        self.modo_app = False
+        self.vigia = None  # solo en modo app: apaga el servidor al cerrar la ventana
+
+    def trabajando(self):
+        return bool(self.job and self.job.estado == "corriendo")
 
     def client(self, name):
         return {"spotify": self.spotify, "tidal": self.tidal}.get(name)
@@ -36,6 +42,7 @@ class App:
         sp["puede_escribir"] = self.spotify.connected() and self.spotify.can_write()
         return {
             "version": __version__,
+            "modo_app": self.modo_app,
             "spotify": sp,
             "tidal": info(self.tidal),
             "trabajo": self.job.snapshot(with_result=False) if self.job else None,
@@ -130,6 +137,8 @@ def make_handler(app):
                 with open(os.path.join(STATIC, "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if path.startswith("/login/"):
+                if app.vigia:
+                    app.vigia.login()  # la ventana sale a Spotify/Tidal un rato: no apagar
                 c = app.client(path.split("/")[2])
                 if not c:
                     return self._send(404, {"error": "no existe"})
@@ -279,6 +288,23 @@ def make_handler(app):
             if path == "/api/desvincular":
                 storage.remove_link(d, str(body.get("origen_id") or ""))
                 return self._send(200, {"ok": True})
+            if path == "/api/latido":  # cada ventana abierta avisa que sigue ahí
+                if app.vigia:
+                    app.vigia.latido(body.get("cliente") or "?")
+                return self._send(200, {"ok": True, "trabajando": app.trabajando()})
+            if path == "/api/adios":  # la ventana se cerró o recargó
+                if app.vigia:
+                    app.vigia.adios(body.get("cliente") or "?")
+                return self._send(200, {"ok": True})
+            if path == "/api/cerrar":  # botón "Cerrar Bridge"
+                if app.trabajando() and not body.get("forzar"):
+                    return self._send(409, {"error": "Hay un proceso en curso", "en_curso": True})
+                job = app.job if app.trabajando() else None
+                if job:
+                    job.cancelar = True
+                print("Cerrando Bridge desde el botón «Cerrar Bridge».")
+                threading.Thread(target=_cerrar, args=(self.server, job), daemon=True).start()
+                return self._send(200, {"ok": True})
             if path == "/api/cancelar":
                 if app.job:
                     app.job.cancelar = True
@@ -293,13 +319,55 @@ def make_handler(app):
     return Handler
 
 
-def main():
+def _cerrar(httpd, job, espera_max=15):
+    """Apaga el servidor. Si había un trabajo, se le pidió cancelar: se le dan unos segundos para parar."""
+    fin = time.time() + espera_max
+    time.sleep(0.5)  # que alcance a salir la respuesta
+    while job and job.estado == "corriendo" and time.time() < fin:
+        time.sleep(0.2)
+    httpd.shutdown()
+
+
+class Servidor(ThreadingHTTPServer):
+    """En Windows, SO_REUSEADDR deja que DOS programas abran el mismo puerto. Bridge pide el puerto
+    en exclusiva: así un segundo Bridge falla al arrancar y solo trae la ventana del primero."""
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def main(modo_app=False):
+    """modo_app=True: el acceso directo (pythonw, sin consola, ventana tipo app y apagado automático).
+    modo_app=False: iniciar.bat, como siempre (consola y navegador por defecto)."""
+    escritorio.configurar_registro(con_consola=not modo_app)
     app = App()
-    httpd = ThreadingHTTPServer(("127.0.0.1", app.port), make_handler(app))
+    app.modo_app = modo_app
     url = "http://127.0.0.1:%d/" % app.port
-    print("Bridge v%s está corriendo en %s  (cierra esta ventana para apagarlo)" % (__version__, url))
-    threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        httpd = Servidor(("127.0.0.1", app.port), make_handler(app))
+    except OSError as e:
+        if escritorio.bridge_responde(app.port):
+            print("Bridge ya está corriendo en %s; no arranco otro." % url)
+            escritorio.mostrar(url, modo_app)
+            return
+        escritorio.aviso("No pude abrir Bridge: el puerto %d está ocupado por otro programa (%s).\n\n"
+                         "Cierra ese programa o cambia \"puerto\" en config.json (y las redirect URI)." % (app.port, e))
+        return
+    if modo_app:
+        app.vigia = escritorio.Vigia()
+        escritorio.vigilar(app.vigia, app.trabajando, httpd.shutdown)
+        print("Bridge v%s está corriendo en %s (modo app: se apaga solo al cerrar la ventana)" % (__version__, url))
+    else:
+        print("Bridge v%s está corriendo en %s  (cierra esta ventana para apagarlo)" % (__version__, url))
+    threading.Timer(0.8, lambda: escritorio.abrir_ventana(url, modo_app)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nApagando…")
+    finally:
+        httpd.server_close()
+    print("Bridge se cerró.")
