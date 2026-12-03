@@ -97,6 +97,20 @@ Cada vez que pasas una playlist, Bridge recuerda a cuál corresponde en el desti
 
 ¿Ya tenías una playlist en Tidal (por ejemplo, una que pasaste antes de esta versión)? En la revisión elige **Agregar a una playlist que ya tengo en Tidal** y pega su enlace (en Tidal: Compartir → Copiar enlace). Desde ahí queda vinculada.
 
+### Actualizar todas en un clic
+
+Si tienes playlists vinculadas, en el paso 2 aparece **Actualizar todas (N)** junto a "Seleccionar vinculadas". Sincroniza de una vez todas las vinculadas de la dirección elegida:
+
+- Analiza cada una igual que "Analizar" (ISRC, búsqueda, caché y "ya está en el destino").
+- Agrega solas **solo las canciones nuevas en verde**, sin repetir. Las amarillas y rojas nuevas no se agregan: quedan **pendientes**.
+- **Nunca quita canciones ni crea playlists.** Si la playlist vinculada ya no existe en el destino, la salta y te avisa (no la vuelve a crear); ahí mismo puedes desvincularla.
+- Si una playlist da error, lo anota y sigue con las demás. Si la sesión venció, se detiene y te lo dice.
+- Puedes **Cancelar** en cualquier momento; lo que ya se agregó queda agregado.
+
+Al final ves un resumen por playlist, por ejemplo: «Merengue»: 3 agregadas · 1 pendiente de revisar. El botón **Revisar pendientes** abre la revisión normal (paso 4) solo con las playlists que tienen amarillas o rojas nuevas, para decidirlas a mano o con **Buscar a mano**.
+
+En la lista cada vínculo muestra cuándo se actualizó por última vez: "↔ vinculada con «Merengue» en Tidal · actualizada hoy 12:10".
+
 **Quitar las que borraste en Spotify:** al analizar una playlist vinculada, si en Tidal hay canciones que ya no están en Spotify aparece el botón **Ver las que ya no están en Spotify (N)**. Ahí marcas cuáles quitar y pulsas **Quitar seleccionadas de Tidal**; Bridge pide confirmación antes de quitar nada. Esto es aparte de **Pasar a Tidal**: pasar nunca borra.
 
 ## Límites conocidos

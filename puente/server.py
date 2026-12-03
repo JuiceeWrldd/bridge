@@ -42,6 +42,12 @@ class App:
         }
 
 
+def _vinculo(link):
+    if not link:
+        return None
+    return {"nombre": link.get("nombre", ""), "destino_id": link["destino_id"], "actualizado": link.get("actualizado")}
+
+
 def make_handler(app):
     allowed_hosts = {"127.0.0.1:%d" % app.port, "localhost:%d" % app.port}
 
@@ -143,9 +149,9 @@ def make_handler(app):
                         app.playlist_names[d][p["id"]] = p["nombre"]
                 links = storage.load_links(d)
                 for p in pls:
-                    link = links.get(p["id"])
-                    p["vinculo"] = {"nombre": link.get("nombre", ""), "destino_id": link["destino_id"]} if link else None
-                return self._send(200, {"playlists": pls, "aviso": aviso})
+                    p["vinculo"] = _vinculo(links.get(p["id"]))
+                # "Actualizar todas" usa todos los vínculos guardados, aparezcan o no en la lista
+                return self._send(200, {"playlists": pls, "aviso": aviso, "vinculadas": len(links)})
             if path == "/api/trabajo":
                 return self._send(200, app.job.snapshot() if app.job else {"estado": "ninguno"})
             return self._send(404, {"error": "no encontrado"})
@@ -180,7 +186,7 @@ def make_handler(app):
                                                      "En Tidal: Compartir → Copiar enlace."})
                 app.playlist_names[d][info["id"]] = info  # se recuerda con sus datos para la lista
                 link = storage.load_links(d).get(info["id"])
-                info = dict(info, vinculo={"nombre": link.get("nombre", ""), "destino_id": link["destino_id"]} if link else None)
+                info = dict(info, vinculo=_vinculo(link))
                 return self._send(200, {"playlist": info})
             if path == "/api/buscar":  # búsqueda a mano desde la revisión
                 q = str(body.get("q") or "").strip()[:200]
@@ -202,6 +208,17 @@ def make_handler(app):
                                                      "Desconecta Spotify y vuelve a conectarlo (arriba, paso 1)."})
                 names = {k: (v["nombre"] if isinstance(v, dict) else v) for k, v in app.playlist_names[d].items()}
                 app.job = jobs.start_analyze(d, origen, destino, ids, names)
+                return self._send(200, {"ok": True})
+            if path == "/api/actualizar-todas":
+                if busy:
+                    return self._send(409, {"error": "Ya hay un proceso en curso"})
+                if not storage.load_links(d):
+                    return self._send(400, {"error": "No tienes playlists vinculadas en esta dirección"})
+                if d == "t2s" and not app.spotify.can_write():
+                    return self._send(400, {"error": "Para pasar a Spotify, Bridge necesita permiso para crear playlists. "
+                                                     "Desconecta Spotify y vuelve a conectarlo (arriba, paso 1)."})
+                names = {k: (v["nombre"] if isinstance(v, dict) else v) for k, v in app.playlist_names[d].items()}
+                app.job = jobs.start_update_all(d, origen, destino, names)
                 return self._send(200, {"ok": True})
             if path == "/api/crear":
                 if busy:

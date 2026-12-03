@@ -104,6 +104,15 @@ def save_link(direccion, origen_id, destino_id, nombre):
         _write_json(_links_path(direccion), links)
 
 
+def marcar_actualizado(direccion, origen_id):
+    """Guarda la fecha y hora de la última actualización de un vínculo (sin tocar lo demás)."""
+    with _lock:
+        links = _read_json(_links_path(direccion), {})
+        if origen_id in links:
+            links[origen_id]["actualizado"] = time.strftime("%Y-%m-%d %H:%M")
+            _write_json(_links_path(direccion), links)
+
+
 def remove_link(direccion, origen_id):
     with _lock:
         links = _read_json(_links_path(direccion), {})

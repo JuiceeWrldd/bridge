@@ -12,7 +12,8 @@ App local en Python que pasa playlists entre Spotify y Tidal, en las dos direcci
 ```
 puente/plataformas.py  une Spotify y Tidal como "origen" (de dónde se lee) y "destino" (a dónde se pasa).
                        Direcciones: "s2t" (Spotify → Tidal) y "t2s" (Tidal → Spotify)
-puente/jobs.py         procesos en segundo plano: analizar, pasar (crear/sincronizar) y quitar
+puente/jobs.py         procesos en segundo plano: analizar, pasar (crear/sincronizar), quitar y
+                       "Actualizar todas" (start_update_all: solo agrega verdes nuevas a playlists vinculadas)
 puente/matcher.py      emparejamiento (ISRC primero, luego búsqueda por texto) y semáforo verde/amarillo/rojo.
                        Todo texto pasa por light()/norm()/clave(), igual para buscar y para comparar;
                        ninguna función debe lanzar errores con texto raro
@@ -25,7 +26,8 @@ puente/oauth.py        OAuth con PKCE
 puente/http_util.py    peticiones HTTP y ApiError
 ```
 
-Los vínculos y la caché van separados por dirección: `data/vinculos.json` y `data/cache_tidal.json` para s2t; `data/vinculos_t2s.json` y `data/cache_spotify.json` para t2s.
+Cada vínculo guarda `destino_id`, `nombre` y `actualizado` ("AAAA-MM-DD HH:MM", la última vez que se pasó
+o se actualizó). Los vínculos y la caché van separados por dirección: `data/vinculos.json` y `data/cache_tidal.json` para s2t; `data/vinculos_t2s.json` y `data/cache_spotify.json` para t2s.
 
 ## APIs: lo que ya se aprendió a la fuerza
 
@@ -48,13 +50,16 @@ Los vínculos y la caché van separados por dirección: `data/vinculos.json` y `
   `git ls-files | grep -E '^(config\.json|data/)'` (no debe mostrar nada).
 - **Nunca borrar playlists**, en ningún servicio.
 - **Quitar canciones siempre con confirmación** del usuario, como acción aparte. "Pasar" nunca quita nada.
+- **"Actualizar todas" solo agrega verdes nuevas**: nunca agrega amarillas ni rojas, nunca crea ni recrea playlists
+  (si la vinculada ya no existe, la salta) y un error en una playlist no detiene las demás.
 - **Los covers nunca se marcan solos**: un cover, karaoke o versión de otro artista nunca puede quedar verde ni marcada automáticamente.
 
 ## Antes de dar algo por terminado
 
 1. Comprobar que compila: `python -m py_compile puente/*.py`.
 2. Correr los tests (sin red, con búsquedas simuladas): `python -X utf8 -m unittest discover -s tests -v`.
-   Si cambias la búsqueda o el emparejamiento, agrega el caso nuevo a `tests/test_busqueda.py`.
+   Si cambias la búsqueda o el emparejamiento, agrega el caso nuevo a `tests/test_busqueda.py`;
+   si cambias "Actualizar todas", a `tests/test_actualizar.py` (usa una carpeta temporal, nunca `data/`).
 3. Comprobar la sintaxis del JS de `static/index.html`: extraer los bloques `<script>` a un archivo temporal y pasarlo por `node --check`.
 4. Probar el cambio con **datos simulados**: llamadas directas en Python a matcher/jobs y, para la interfaz, el navegador con `fetch` simulado.
 5. Decirle al usuario **qué no se pudo probar contra las APIs reales** de Spotify y Tidal.

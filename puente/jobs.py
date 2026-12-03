@@ -10,7 +10,7 @@ from .http_util import ApiError
 
 class Job:
     def __init__(self, kind):
-        self.kind = kind  # analizar | crear | borrar
+        self.kind = kind  # analizar | crear | borrar | actualizar
         self.direccion = "s2t"
         self.estado = "corriendo"  # corriendo | listo | error | cancelado
         self.fase = ""
@@ -35,7 +35,8 @@ class Job:
                 "tipo": self.kind, "direccion": self.direccion, "estado": self.estado, "fase": self.fase,
                 "hechas": self.hechas, "total": self.total, "log": list(self.log[-40:]),
                 "error": self.error,
-                "resultado": self.resultado if (with_result and self.estado == "listo") else None,
+                # al cancelar "Actualizar todas" también se muestra lo que alcanzó a hacer
+                "resultado": self.resultado if (with_result and self.estado in ("listo", "cancelado")) else None,
             }
 
 
@@ -468,3 +469,181 @@ def start_create(direccion, destino, playlists):
         job.resultado = {"direccion": direccion, "destino": D, "creadas": made}
 
     return _run(job, work)
+
+
+# ------------------------------------------------------------------ actualizar todas
+def start_update_all(direccion, origen, destino, names):
+    """Sincroniza en un clic todas las playlists vinculadas de una dirección.
+
+    Usa el mismo emparejamiento que "Analizar" (ISRC, búsqueda, caché, "ya está en el destino"),
+    pero solo agrega las canciones nuevas en VERDE. Las amarillas y rojas nuevas quedan pendientes
+    para la revisión normal. Nunca quita canciones ni crea playlists: si la playlist vinculada ya no
+    existe en el destino, la salta. Un error en una playlist no detiene las demás.
+    """
+    job = Job("actualizar")
+    job.direccion = direccion
+    O, D = origen.nombre, destino.nombre
+
+    def work(job):
+        links = storage.load_links(direccion)
+        cache = storage.MatchCache(direccion)
+        filas, revision = [], []
+        job.resultado = {"direccion": direccion, "origen": O, "destino": D,
+                         "playlists": filas, "revision": revision, "aviso": None}
+        detener = None  # sesión vencida: las demás fallarían igual
+
+        # 1. comprobar cada vínculo y leer sus canciones del origen
+        job.fase = "Leyendo las playlists vinculadas"
+        trabajo = []
+        for oid, link in links.items():
+            if job.cancelar:
+                break
+            did = link.get("destino_id")
+            nombre = names.get(oid) or link.get("nombre") or oid
+            fila = {"origen_id": oid, "nombre": nombre, "destino_id": did,
+                    "destino_nombre": link.get("nombre") or nombre, "url": destino.url(did) if did else "",
+                    "estado": "sin_hacer", "agregadas": 0, "pendientes": 0, "ya_estaban": 0,
+                    "no_disponibles": 0, "duplicadas": 0, "mensaje": ""}
+            filas.append(fila)
+            if detener:
+                continue
+            if not did:
+                _saltar(fila, "El vínculo no tiene playlist de %s." % D, job)
+                continue
+            job.msg("Leyendo «%s»…" % nombre)
+            try:
+                try:
+                    existentes = {str(it["id"]) for it in destino.items(did)}
+                except ApiError as e:
+                    if e.status == 404:
+                        _saltar(fila, "La playlist vinculada «%s» ya no existe en %s. No la creo de nuevo: "
+                                      "si la quieres, analízala y pásala como playlist nueva, o desvincúlala."
+                                % (fila["destino_nombre"], D), job)
+                        continue
+                    raise
+                try:
+                    tracks = [_sano(t) for t in (origen.tracks(oid) or [])]
+                except ApiError as e:
+                    if e.status == 404:
+                        _saltar(fila, "Esta playlist ya no existe en %s (o ya no se puede leer). "
+                                      "Puedes desvincularla." % O, job)
+                        continue
+                    raise
+            except Exception as e:  # noqa: un fallo en una playlist no detiene las demás
+                if _error_en_fila(fila, e, job):
+                    detener = fila["mensaje"]
+                continue
+            trabajo.append((fila, tracks, existentes))
+
+        # 2. emparejar y agregar las verdes nuevas, playlist por playlist
+        job.total = sum(1 for _, ts, _ in trabajo for t in ts if t["tipo"] == "track")
+        job.hechas = 0
+        by_isrc, consultados, memo = {}, set(), {}
+        for fila, tracks, existentes in trabajo:
+            if job.cancelar or detener:
+                break
+            base = job.hechas
+            job.fase = "Actualizando «%s»" % fila["nombre"]
+            try:
+                _actualizar_una(fila, tracks, existentes, origen, destino, cache, by_isrc, consultados,
+                                memo, revision, job)
+            except Exception as e:  # noqa
+                if _error_en_fila(fila, e, job):
+                    detener = fila["mensaje"]
+            cache.save()
+            if not job.cancelar:
+                job.hechas = base + sum(1 for t in tracks if t["tipo"] == "track")
+
+        for fila in filas:
+            if fila["estado"] == "sin_hacer":
+                if detener:
+                    fila.update(estado="error", mensaje="No se intentó: " + detener)
+                else:
+                    fila.update(estado="cancelada", mensaje="No se alcanzó a actualizar (cancelaste). "
+                                                           "Lo que ya se agregó queda agregado.")
+        if detener:
+            job.resultado["aviso"] = detener
+        job.hechas = job.total
+        agregadas = sum(f["agregadas"] for f in filas)
+        job.fase = "Actualización terminada"
+        job.msg("Listo: %d canción(es) agregadas en total" % agregadas)
+
+    return _run(job, work)
+
+
+def _saltar(fila, texto, job):
+    fila.update(estado="saltada", mensaje=texto)
+    job.msg("  Salto «%s»: %s" % (fila["nombre"], texto))
+
+
+def _error_en_fila(fila, e, job):
+    """Anota el error de una playlist. Devuelve True si es de la sesión (401): las demás fallarían igual."""
+    if isinstance(e, ApiError):
+        texto = _friendly(e)
+    else:
+        texto = "Error inesperado (%s: %s)" % (type(e).__name__, str(e)[:200])
+    fila.update(estado="error", mensaje=texto)
+    job.msg("  ✗ «%s»: %s" % (fila["nombre"], texto[:300]))
+    return isinstance(e, ApiError) and e.status == 401
+
+
+def _actualizar_una(fila, tracks, existentes, origen, destino, cache, by_isrc, consultados, memo, revision, job):
+    O, D = origen.nombre, destino.nombre
+    did = fila["destino_id"]
+    pend = sorted({t["isrc"] for t in tracks if t["tipo"] == "track" and t["isrc"]
+                   and t["isrc"] not in consultados and not cache.get(_key(t))})
+    for i in range(0, len(pend), 20):
+        if job.cancelar:
+            return
+        by_isrc.update(_by_isrc_seguro(destino, pend[i:i + 20], job))
+    consultados.update(pend)
+
+    items = []
+    for n, src in enumerate(tracks):
+        if job.cancelar:
+            return
+        items.append(dict(_match_one(src, n, origen, destino, cache, by_isrc, memo, job)))
+
+    def dst_id(x):
+        return str(x["dst"]["id"]) if x.get("dst") and x["dst"].get("id") is not None else None
+
+    ya_antes = sum(1 for x in items if dst_id(x) in existentes)
+    verdes, vistos, dupes = [], set(), 0
+    for x in items:
+        tid = dst_id(x)
+        if x["color"] == matcher.VERDE and tid and tid not in existentes:
+            if tid in vistos:
+                dupes += 1
+                continue
+            vistos.add(tid)
+            verdes.append(tid)
+    agregadas = []
+    if verdes:
+        # se vuelve a leer justo antes de agregar, igual que la sincronización normal: nada se repite
+        actuales = {str(it["id"]) for it in destino.items(did)}
+        agregadas = [t for t in verdes if t not in actuales]
+        if agregadas:
+            job.msg("  Agregando %d canción(es) verdes a «%s» en %s…" % (len(agregadas), fila["destino_nombre"], D))
+            destino.add(did, agregadas)
+        existentes = actuales | set(agregadas)
+
+    for x in items:
+        x["ya"] = dst_id(x) in existentes
+    pendientes = [x for x in items if not x["ya"] and x["color"] != matcher.VERDE
+                  and (x.get("src") or {}).get("tipo") == "track"]
+    no_disp = sum(1 for x in items if not x["ya"] and (x.get("src") or {}).get("tipo") != "track")
+    fila.update(estado="ok", agregadas=len(agregadas), pendientes=len(pendientes), ya_estaban=ya_antes,
+                no_disponibles=no_disp, duplicadas=dupes)
+    storage.marcar_actualizado(job.direccion, fila["origen_id"])
+
+    partes = ["%d agregadas" % len(agregadas)] if agregadas else []
+    if pendientes:
+        partes.append("%d pendientes de revisar" % len(pendientes))
+    job.msg("  ✓ «%s»: %s" % (fila["nombre"], " · ".join(partes) or "ya estaba al día"))
+
+    if pendientes:  # para "Revisar pendientes": la misma forma que deja "Analizar"
+        counts = {c: sum(1 for x in items if x["color"] == c) for c in (matcher.VERDE, matcher.AMARILLO, matcher.ROJO)}
+        counts["ya"] = sum(1 for x in items if x["ya"])
+        revision.append({"id": fila["origen_id"], "nombre": fila["nombre"], "canciones": items, "conteo": counts,
+                         "vinculo": {"destino_id": did, "nombre": fila["destino_nombre"], "url": fila["url"],
+                                     "puede_quitar": False, "sobrantes": []}})

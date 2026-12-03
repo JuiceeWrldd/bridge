@@ -151,6 +151,7 @@
     <button class="sec" id="todas">Seleccionar todas</button>
     <button class="sec" id="ninguna">Ninguna</button>
     <button class="sec" id="vinculadas" title="Selecciona las playlists que ya pasaste antes, para agregar solo lo nuevo">Seleccionar vinculadas</button>
+    <button class="sec oculto" id="actualizar-todas">Actualizar todas</button>
     <span class="muted small" id="sel-count"></span>
     <span style="flex:1"></span>
     <button id="analizar" disabled>Analizar</button>
@@ -215,7 +216,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const mmss = s => s ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : "";
 const show = (id, on=true) => $(id).classList.toggle("oculto", !on);
 
-let estado = null, playlists = [], analisis = null, poll = null;
+let estado = null, playlists = [], analisis = null, poll = null, vinculadasTotal = 0;
 let DIR = "s2t";
 try { DIR = localStorage.getItem("bridge-dir") || "s2t"; } catch(e) {}
 const NOMBRES = {s2t: ["Spotify", "Tidal"], t2s: ["Tidal", "Spotify"]};
@@ -225,6 +226,7 @@ function pintaDireccion(){
   $("#analizar").textContent = `Analizar en ${D()}`;
   $("#crear").textContent = `Pasar a ${D()}`;
   $("#vinculadas").title = `Selecciona las playlists que ya pasaste a ${D()}, para agregar solo lo nuevo`;
+  pintaActualizarTodas();
   show("#pegar", DIR === "t2s");
   $("#nota-lista").textContent = DIR === "s2t"
     ? "Las playlists de otros usuarios aparecen bloqueadas: desde 2026 Spotify solo deja leer playlists tuyas o colaborativas. Si quieres pasar una, primero cópiala a una playlist tuya en Spotify."
@@ -240,7 +242,7 @@ document.querySelectorAll("#dirs button").forEach(b => b.onclick = () => {
   DIR = b.dataset.dir;
   try { localStorage.setItem("bridge-dir", DIR); } catch(e) {}
   analisis = null; ["#paso3","#paso4","#paso5"].forEach(id => show(id, false));
-  playlists = []; $("#filtro").value = ""; pintaDireccion(); cargarPlaylists();
+  playlists = []; vinculadasTotal = 0; $("#filtro").value = ""; pintaDireccion(); cargarPlaylists();
 });
 
 async function api(path, body){
@@ -289,6 +291,10 @@ async function cargarEstado(){
       // solo se recupera si es de la dirección que tienes elegida
       if(full.resultado && (full.resultado.direccion || "s2t") === DIR){ analisis = full.resultado; pintaRevision(); }
     }
+    else if(t.tipo === "actualizar" && t.estado !== "error"){
+      const full = await api("/api/trabajo");
+      if(full.resultado && full.resultado.direccion === DIR) pintaActualizadas(full.resultado, t.estado === "cancelado");
+    }
   }
 }
 
@@ -300,7 +306,8 @@ async function cargarPlaylists(){
     const r = await api("/api/playlists?dir=" + DIR);
     if(pedida !== DIR) return;  // cambiaste de dirección mientras cargaba
     playlists = r.playlists;
-    pintaPlaylists();
+    vinculadasTotal = r.vinculadas ?? playlists.filter(p => p.vinculo).length;
+    pintaPlaylists(); pintaActualizarTodas();
     if(r.aviso) $("#playlists").insertAdjacentHTML("afterbegin", `<div class="pl"><div class="aviso">${esc(r.aviso)}</div></div>`);
   }catch(e){
     $("#playlists").innerHTML = `<div class="pl"><div class="error">${esc(e.message)}</div></div>`;
@@ -315,7 +322,7 @@ function pintaPlaylists(){
       <input type="checkbox" id="pl-${esc(p.id)}" value="${esc(p.id)}" ${p.legible ? "" : "disabled"}>
       ${img}
       <label for="pl-${esc(p.id)}"><div class="t">${esc(p.nombre)}</div>
-      <div class="small muted">${p.total ?? "?"} canciones${p.duenio ? " · " + esc(p.duenio) : ""}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}${p.pegada ? " · agregada por enlace" : ""}${p.vinculo ? ` · <span class="vinc">↔ vinculada con «${esc(p.vinculo.nombre)}» en ${D()}</span> <button class="desv" data-id="${esc(p.id)}" title="Olvida el vínculo. No borra nada en Tidal ni en Spotify.">Desvincular</button>` : ""}</div></label>
+      <div class="small muted">${p.total ?? "?"} canciones${p.duenio ? " · " + esc(p.duenio) : ""}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}${p.pegada ? " · agregada por enlace" : ""}${p.vinculo ? ` · <span class="vinc">↔ vinculada con «${esc(p.vinculo.nombre)}» en ${D()}</span>${cuando(p.vinculo.actualizado) ? ` <span class="small muted">· actualizada ${cuando(p.vinculo.actualizado)}</span>` : ""} <button class="desv" data-id="${esc(p.id)}" title="Olvida el vínculo. No borra nada en Tidal ni en Spotify.">Desvincular</button>` : ""}</div></label>
     </div>`;
   }).join("") || `<div class="pl muted">No encontré playlists.</div>`;
   $("#playlists").querySelectorAll("input").forEach(i => i.onchange = contarSel);
@@ -323,7 +330,8 @@ function pintaPlaylists(){
     ev.preventDefault(); ev.stopPropagation();
     try{ await api("/api/desvincular", {direccion: DIR, origen_id: b.dataset.id}); }catch(e){ return alerta(e.message); }
     const p = playlists.find(x => x.id === b.dataset.id); if(p) p.vinculo = null;
-    pintaPlaylists();
+    vinculadasTotal = Math.max(0, vinculadasTotal - 1);
+    pintaPlaylists(); pintaActualizarTodas();
   });
   contarSel();
 }
@@ -349,6 +357,30 @@ $("#pegar-btn").onclick = async () => {
 };
 $("#todas").onclick = () => { $("#playlists").querySelectorAll(".pl:not(.oculto) input:not(:disabled)").forEach(i => i.checked = true); contarSel(); };
 $("#vinculadas").onclick = () => { playlists.forEach(p => { const i = document.getElementById("pl-" + p.id); if(i && !i.disabled) i.checked = !!p.vinculo; }); contarSel(); };
+// "13:05" -> "hoy 13:05", "ayer 13:05" o "el 3 dic 13:05"
+function cuando(s){
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(s || ""); if(!m) return "";
+  const dia = new Date(+m[1], m[2] - 1, +m[3]), hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const dias = Math.round((hoy - dia) / 864e5), hora = `${m[4]}:${m[5]}`;
+  if(dias === 0) return `hoy ${hora}`;
+  if(dias === 1) return `ayer ${hora}`;
+  const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+  return `el ${+m[3]} ${MES[m[2] - 1]}${+m[1] !== hoy.getFullYear() ? " de " + m[1] : ""} a las ${hora}`;
+}
+function pintaActualizarTodas(){
+  const b = $("#actualizar-todas"), n = vinculadasTotal;
+  b.classList.toggle("oculto", !n);
+  b.textContent = `Actualizar todas (${n})`;
+  b.title = `Agrega a ${D()} solo las canciones nuevas seguras (verdes) de tus ${n} playlists vinculadas. Las dudosas quedan para revisar. No quita nada ni crea playlists.`;
+  b.disabled = !!poll;
+}
+$("#actualizar-todas").onclick = async () => {
+  try{
+    await api("/api/actualizar-todas", {direccion: DIR});
+    analisis = null; show("#paso4", false); show("#paso5", false);
+    seguirTrabajo(); $("#paso3").scrollIntoView({behavior:"smooth"});
+  }catch(e){ alerta(e.message); }
+};
 $("#ninguna").onclick = () => { $("#playlists").querySelectorAll("input").forEach(i => i.checked = false); contarSel(); };
 $("#analizar").onclick = async () => {
   try{
@@ -377,9 +409,14 @@ function seguirTrabajo(){
       clearInterval(poll); poll = null; show("#cancelar", false); pintaDireccion();
       $("#crear").disabled = false; contarSel();
       if(t.estado === "error"){ $("#err-trabajo").innerHTML = `<div class="error">${esc(t.error)}</div>`; return; }
-      if(t.estado === "cancelado"){ $("#fase").textContent = "Cancelado"; return; }
+      if(t.estado === "cancelado"){
+        $("#fase").textContent = "Cancelado";
+        if(t.tipo === "actualizar" && t.resultado){ $("#fase").textContent = "Cancelado: lo que ya se agregó queda agregado"; pintaActualizadas(t.resultado, true); }
+        return;
+      }
       $("#barra").style.width = "100%";
       if(t.tipo === "analizar"){ analisis = t.resultado; $("#fase").textContent = "Análisis terminado"; pintaRevision(); }
+      else if(t.tipo === "actualizar"){ $("#fase").textContent = "Actualización terminada"; pintaActualizadas(t.resultado); }
       else if(t.tipo === "borrar"){ $("#fase").textContent = "Canciones quitadas"; pintaBorradas(t.resultado); }
       else { $("#fase").textContent = "Playlists creadas"; pintaCreadas(t.resultado); }
     }
@@ -632,6 +669,45 @@ function pintaCreadas(r){
   playlists = []; cargarPlaylists();
   $("#paso5").scrollIntoView({behavior:"smooth"});
 }
+// ---------------- resumen de "Actualizar todas"
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+function pintaActualizadas(r, cancelado){
+  show("#paso5");
+  const filas = (r.playlists || []).map(f => {
+    let det;
+    if(f.estado === "ok"){
+      const partes = [];
+      if(f.agregadas) partes.push(plural(f.agregadas, "agregada", "agregadas"));
+      if(f.pendientes) partes.push(plural(f.pendientes, "pendiente de revisar", "pendientes de revisar"));
+      if(!partes.length) partes.push("ya estaba al día");
+      if(f.no_disponibles) partes.push(`<span class="muted">${plural(f.no_disponibles, "no se puede pasar", "no se pueden pasar")} (archivo local, podcast o sin datos)</span>`);
+      if(f.duplicadas) partes.push(`<span class="muted">${plural(f.duplicadas, "repetida omitida", "repetidas omitidas")}</span>`);
+      det = partes.join(" · ") + ` · <a href="${esc(f.url)}" target="_blank" rel="noopener">Abrir en ${esc(r.destino)}</a>`;
+    } else {
+      const etiqueta = {saltada: "saltada", error: "error", cancelada: "sin actualizar"}[f.estado] || f.estado;
+      det = `<span class="no">${etiqueta}</span> — ${esc(f.mensaje)}`
+        + (f.estado === "saltada" ? ` <button class="desv olvidar" data-id="${esc(f.origen_id)}" title="Olvida el vínculo. No borra nada en Tidal ni en Spotify.">Desvincular</button>` : "");
+    }
+    return `<p><span class="t">«${esc(f.nombre)}»</span>: ${det}</p>`;
+  }).join("");
+  const total = (r.playlists || []).reduce((a, f) => a + (f.agregadas || 0), 0);
+  const rev = r.revision || [];
+  $("#creadas").innerHTML = (r.aviso ? `<div class="error" style="margin-bottom:10px">${esc(r.aviso)}</div>` : "")
+    + (filas || `<p class="muted">No había playlists vinculadas.</p>`)
+    + `<p class="small muted">${cancelado ? "Cancelaste la actualización. " : ""}En total: ${plural(total, "canción agregada", "canciones agregadas")} en ${esc(r.destino)}. Solo se agregan solas las verdes; nada se quitó.</p>`
+    + (rev.length ? `<p><button id="revisar-pend">Revisar pendientes (${plural(rev.length, "playlist", "playlists")})</button>
+         <span class="small muted">Las amarillas y rojas nuevas: decide tú cuáles pasar, o usa «Buscar a mano».</span></p>` : "");
+  const b = $("#revisar-pend");
+  if(b) b.onclick = () => { analisis = {direccion: r.direccion, origen: r.origen, destino: r.destino, playlists: rev}; pintaRevision(); };
+  $("#creadas").querySelectorAll(".olvidar").forEach(x => x.onclick = async () => {
+    try{ await api("/api/desvincular", {direccion: DIR, origen_id: x.dataset.id}); }catch(e){ return alerta(e.message); }
+    x.replaceWith(Object.assign(document.createElement("span"), {className: "small muted", textContent: "(desvinculada)"}));
+    playlists = []; cargarPlaylists();
+  });
+  playlists = []; cargarPlaylists();  // para ver la hora de "actualizada" en la lista
+  $("#paso5").scrollIntoView({behavior:"smooth"});
+}
+
 $("#otra").onclick = () => { analisis = null; ["#paso3","#paso4","#paso5"].forEach(id => show(id, false)); $("#ninguna").click(); window.scrollTo({top:0, behavior:"smooth"}); };
 
 function alerta(m){ $("#err-trabajo").innerHTML = `<div class="error">${esc(m)}</div>`; show("#paso3"); }
