@@ -3,7 +3,7 @@ import re
 import urllib.parse
 import uuid
 
-from . import http_util, storage
+from . import http_util, matcher, storage
 from .oauth import OAuthClient
 
 API = "https://openapi.tidal.com/v2"
@@ -161,6 +161,9 @@ class Tidal(OAuthClient):
         return [d["id"] for d in (resp.get("data") or []) if d.get("type") == "tracks"]
 
     def search(self, query, limit=20):
+        query = matcher.light(query)[:200].strip()  # textos muy largos: Tidal responde 400
+        if not query:
+            return []
         order = list(range(len(self._SEARCH_VARIANTS)))
         if self._search_variant is not None:
             order.remove(self._search_variant)

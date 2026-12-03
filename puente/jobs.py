@@ -1,4 +1,5 @@
 """Trabajos en segundo plano: analizar (emparejar), pasar y quitar canciones, en las dos direcciones."""
+import re
 import threading
 import time
 import traceback
@@ -102,7 +103,7 @@ def start_analyze(direccion, origen, destino, playlist_ids, names):
                 return
             name = names.get(pid, pid)
             job.msg("Leyendo «%s»…" % name)
-            tracks = origen.tracks(pid)
+            tracks = [_sano(t) for t in (origen.tracks(pid) or [])]
             sources.append((pid, name, tracks))
             job.msg("  %d elementos" % len(tracks))
             vacios = [t for t in tracks if t["tipo"] == "vacio"]
@@ -122,7 +123,7 @@ def start_analyze(direccion, origen, destino, playlist_ids, names):
         for i in range(0, len(pending_isrc), lote):
             if job.cancelar:
                 return
-            by_isrc.update(destino.by_isrc(pending_isrc[i:i + lote]))
+            by_isrc.update(_by_isrc_seguro(destino, pending_isrc[i:i + lote], job))
             job.msg("ISRC: %d / %d consultados" % (min(i + lote, len(pending_isrc)), len(pending_isrc)))
 
         # 3. clasificar cada canción; las que fallen por ISRC se buscan por texto
@@ -217,7 +218,77 @@ def _key(t):
     return t.get("id") or "%s|%s" % ("/".join(t["artistas"]), t["titulo"])
 
 
+_ISRC = re.compile(r"^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$")
+
+
+def _sano(t):
+    """Deja cada canción con campos del tipo esperado, venga lo que venga de la API."""
+    t = dict(t) if isinstance(t, dict) else {"tipo": "vacio"}
+    t["tipo"] = str(t.get("tipo") or "vacio")
+    t["titulo"] = matcher.light(t.get("titulo"))
+    arts = t.get("artistas")
+    if isinstance(arts, str):
+        arts = [arts]
+    t["artistas"] = [matcher.light(a) for a in (arts if isinstance(arts, (list, tuple)) else []) if matcher.light(a)]
+    t["album"] = matcher.light(t.get("album"))
+    t["duracion"] = matcher._segundos(t.get("duracion"))
+    isrc = re.sub(r"[\s-]", "", matcher._texto(t.get("isrc"))).upper()
+    t["isrc"] = isrc if _ISRC.match(isrc) else None
+    return t
+
+
+def _by_isrc_seguro(destino, codes, job):
+    """Busca un lote de ISRC. Si el lote falla por un código raro, los prueba de a uno
+    y se salta los que fallen: un ISRC malo no detiene el análisis."""
+    try:
+        return destino.by_isrc(codes) or {}
+    except ApiError as e:
+        if _grave(e):
+            raise
+        err = e
+    except Exception as e:  # noqa: respuesta inesperada de la API
+        err = e
+    job.msg("Aviso: falló la búsqueda por ISRC de un lote (%s); los pruebo de a uno." % str(err)[:200])
+    out = {}
+    for code in codes if len(codes) > 1 else []:
+        try:
+            out.update(destino.by_isrc([code]) or {})
+        except ApiError as e:
+            if _grave(e):
+                raise
+        except Exception:  # noqa
+            pass
+    return out
+
+
+def _grave(e):
+    """Errores de la cuenta o del servicio (no de una canción): detienen el análisis con su mensaje."""
+    return e.status in (401, 403, 429) or e.status >= 500 or e.status == 0
+
+
 def _match_one(src, n, origen, destino, cache, by_isrc, memo, job):
+    """Empareja una canción. Pase lo que pase con ella, devuelve un resultado: si algo inesperado
+    falla, la canción queda en rojo con el motivo y el análisis sigue con las demás."""
+    try:
+        return _match_one_inseguro(src, n, origen, destino, cache, by_isrc, memo, job)
+    except ApiError as e:
+        if _grave(e):
+            raise
+        err = e
+    except Exception as e:  # noqa
+        err = e
+    job.fallas_cancion = getattr(job, "fallas_cancion", 0) + 1
+    if job.fallas_cancion <= 3:
+        job.msg("Aviso: no pude procesar «%s» (%s: %s); la dejo en rojo y sigo."
+                % (matcher._texto((src or {}).get("titulo") if isinstance(src, dict) else src)[:80],
+                   type(err).__name__, str(err)[:200]))
+    job.hechas += 1
+    return {"n": n, "src": _sano(src), "color": matcher.ROJO, "dst": None, "puntaje": 0, "incluir": False,
+            "motivos": ["No se pudo procesar esta canción por un error inesperado (%s: %s). "
+                        "Puedes buscarla a mano." % (type(err).__name__, str(err)[:150])]}
+
+
+def _match_one_inseguro(src, n, origen, destino, cache, by_isrc, memo, job):
     O, D = origen.nombre, destino.nombre
     item = {"n": n, "src": src, "color": matcher.ROJO, "dst": None, "puntaje": 0,
             "motivos": [], "incluir": False}
@@ -253,16 +324,18 @@ def _match_one(src, n, origen, destino, cache, by_isrc, memo, job):
         best = None
         fallo = False
         omitida = False
-        for q in matcher.search_queries(src):
+        for q, modo in matcher.search_plan(src):
+            if modo == "artista" and best and best[0] != matcher.ROJO:
+                break  # ya hay una probable: no hace falta el último recurso
             if job.busqueda_fallas >= 3:
                 cands = []  # la búsqueda del destino no está respondiendo: solo se usa ISRC
                 omitida = True
             else:
                 try:
-                    cands = destino.search(q)
+                    cands = destino.search(q) or []
                     job.busqueda_fallas = 0
-                except ApiError as e:
-                    if e.status in (401, 403, 429) or e.status >= 500 or e.status == 0:
+                except Exception as e:  # noqa: un error con esta consulta no detiene nada
+                    if isinstance(e, ApiError) and _grave(e):
                         raise
                     cands = []
                     fallo = True
@@ -272,7 +345,10 @@ def _match_one(src, n, origen, destino, cache, by_isrc, memo, job):
                                 "Esas canciones quedan en rojo; las de ISRC siguen bien." % (D, str(e)[:300]))
                     if job.busqueda_fallas == 3:
                         job.msg("La búsqueda por texto falló 3 veces seguidas; sigo solo con ISRC.")
-            color, cand, sc, reasons = matcher.classify_search(src, cands)
+            if modo == "artista":
+                color, cand, sc, reasons = matcher.classify_artist_only(src, cands)
+            else:
+                color, cand, sc, reasons = matcher.classify_search(src, cands)
             if best is None or sc > best[2]:
                 best = (color, cand, sc, reasons)
             if color == matcher.VERDE:

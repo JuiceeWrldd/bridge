@@ -13,7 +13,10 @@ App local en Python que pasa playlists entre Spotify y Tidal, en las dos direcci
 puente/plataformas.py  une Spotify y Tidal como "origen" (de dónde se lee) y "destino" (a dónde se pasa).
                        Direcciones: "s2t" (Spotify → Tidal) y "t2s" (Tidal → Spotify)
 puente/jobs.py         procesos en segundo plano: analizar, pasar (crear/sincronizar) y quitar
-puente/matcher.py      emparejamiento (ISRC primero, luego búsqueda por texto) y semáforo verde/amarillo/rojo
+puente/matcher.py      emparejamiento (ISRC primero, luego búsqueda por texto) y semáforo verde/amarillo/rojo.
+                       Todo texto pasa por light()/norm()/clave(), igual para buscar y para comparar;
+                       ninguna función debe lanzar errores con texto raro
+tests/                 pruebas con unittest (librería estándar)
 puente/spotify.py      cliente de Spotify
 puente/tidal.py        cliente de Tidal (API oficial v2, JSON:API)
 puente/server.py       servidor HTTP y endpoints /api/*
@@ -50,8 +53,10 @@ Los vínculos y la caché van separados por dirección: `data/vinculos.json` y `
 ## Antes de dar algo por terminado
 
 1. Comprobar que compila: `python -m py_compile puente/*.py`.
-2. Comprobar la sintaxis del JS de `static/index.html`: extraer los bloques `<script>` a un archivo temporal y pasarlo por `node --check`.
-3. Probar el cambio con **datos simulados**: llamadas directas en Python a matcher/jobs y, para la interfaz, el navegador con `fetch` simulado.
-4. Decirle al usuario **qué no se pudo probar contra las APIs reales** de Spotify y Tidal.
+2. Correr los tests (sin red, con búsquedas simuladas): `python -X utf8 -m unittest discover -s tests -v`.
+   Si cambias la búsqueda o el emparejamiento, agrega el caso nuevo a `tests/test_busqueda.py`.
+3. Comprobar la sintaxis del JS de `static/index.html`: extraer los bloques `<script>` a un archivo temporal y pasarlo por `node --check`.
+4. Probar el cambio con **datos simulados**: llamadas directas en Python a matcher/jobs y, para la interfaz, el navegador con `fetch` simulado.
+5. Decirle al usuario **qué no se pudo probar contra las APIs reales** de Spotify y Tidal.
 
 En Windows, para imprimir texto no latino desde Python usar `python -X utf8`.

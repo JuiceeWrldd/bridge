@@ -5,7 +5,7 @@ y solo crea playlists nuevas o agrega canciones a playlists tuyas.
 """
 import re
 
-from . import http_util, storage
+from . import http_util, matcher, storage
 from .oauth import OAuthClient
 
 API = "https://api.spotify.com/v1"
@@ -104,7 +104,17 @@ class Spotify(OAuthClient):
         # Desde 2026 el modo desarrollo de Spotify devuelve como máximo 10 resultados por búsqueda.
         # El país va explícito (p. ej. "CO"): "from_token" exige un permiso extra (user-read-private)
         # y Spotify responde 403 "Insufficient client scope".
+        query = _q_spotify(query)
+        if not query:
+            return []
         params = {"q": query, "type": "track", "limit": min(limit, 10)}
+        if market:
+            params["market"] = market
+        resp = self._get("/search", params) or {}
+        return [_simplify(t) for t in ((resp.get("tracks") or {}).get("items") or []) if t]
+
+    def _search_raw(self, q, market=None):
+        params = {"q": q, "type": "track", "limit": 10}
         if market:
             params["market"] = market
         resp = self._get("/search", params) or {}
@@ -114,7 +124,7 @@ class Spotify(OAuthClient):
         """{isrc: [canciones]}. Spotify no busca varios ISRC a la vez: es una búsqueda por código."""
         found = {}
         for code in isrcs:
-            hits = [t for t in self.search_tracks("isrc:%s" % code, market=market) if (t.get("isrc") or "") == code.upper()]
+            hits = [t for t in self._search_raw("isrc:%s" % code, market=market) if (t.get("isrc") or "") == code.upper()]
             if hits:
                 found[code.upper()] = hits
         return found
@@ -148,6 +158,19 @@ class Spotify(OAuthClient):
 
 
 _SP_ID = re.compile(r"(?:open\.spotify\.com/(?:intl-[a-z-]+/)?playlist/|spotify:playlist:)([A-Za-z0-9]{22})")
+
+
+def _q_spotify(q, maximo=200):
+    """Texto libre -> consulta segura para Spotify. En su buscador "artist:", "-palabra",
+    OR/AND/NOT y las comillas tienen significado especial; aquí se neutralizan."""
+    q = matcher.light(q)
+    q = re.sub(r"(?<=\w):|:(?=\w)", " ", q).replace(":", " ")      # "Interlude: 2" no es un filtro
+    q = re.sub(r"(^|\s)-+(?=\S)", r"\1", q)                    # "-palabra" excluiría la palabra
+    q = re.sub(r"\b(OR|AND|NOT)\b", lambda m: m.group(1).lower(), q)
+    q = re.sub(r"\s+", " ", q).strip()
+    if len(q) > maximo:
+        q = q[:maximo].rsplit(" ", 1)[0]
+    return q
 
 
 def playlist_id_from_text(text):
