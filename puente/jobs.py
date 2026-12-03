@@ -162,8 +162,14 @@ def _check_link(pid, name, tidal, items, job):
 
 
 def _leftovers(tidal, tidal_items, items, job):
-    """Canciones que están en la playlist de Tidal pero ya no en la de Spotify."""
+    """Canciones que están en la playlist de Tidal pero ya no en la de Spotify.
+
+    Una canción cuenta como "sigue en Spotify" si coincide su id de Tidal con el emparejado
+    o si su ISRC está en la playlist de Spotify. Lo segundo evita ofrecer para quitar canciones
+    que siguen en Spotify pero el análisis no logró emparejar (rojas, otra versión, búsqueda caída).
+    """
     en_spotify = {str(x["tidal"]["id"]) for x in items if x.get("tidal")}
+    isrc_spotify = {(x.get("spotify") or {}).get("isrc") for x in items} - {None, ""}
     sobran = [it for it in tidal_items if it["id"] not in en_spotify]
     if not sobran:
         return []
@@ -172,14 +178,22 @@ def _leftovers(tidal, tidal_items, items, job):
     try:
         info = {t["id"]: t for t in tidal.tracks_by_id(ids)}
     except ApiError as e:
-        job.msg("  No pude leer los nombres de las canciones sobrantes (%s)" % str(e)[:150])
-    out = []
-    for n, it in enumerate(sobran):
+        job.msg("  No pude leer los datos de las canciones sobrantes (%s)" % str(e)[:150])
+    out, siguen = [], 0
+    for it in sobran:
         t = info.get(it["id"]) or {}
+        if t.get("isrc") and t["isrc"].upper() in isrc_spotify:
+            siguen += 1  # mismo ISRC que una canción que sigue en Spotify: no se ofrece para quitar
+            continue
         out.append({"id": it["id"], "item_id": it["item_id"], "titulo": t.get("titulo") or "(canción %s)" % it["id"],
                     "version": t.get("version", ""), "artistas": t.get("artistas", []),
-                    "duracion": t.get("duracion", 0), "borrable": bool(it["item_id"])})
-    job.msg("  %d canción(es) están en Tidal pero ya no en Spotify" % len(out))
+                    "duracion": t.get("duracion", 0), "borrable": bool(it["item_id"]),
+                    # sin ISRC no se pudo comprobar si sigue en Spotify con otro emparejamiento
+                    "sin_comprobar": not t.get("isrc")})
+    if siguen:
+        job.msg("  %d canción(es) de Tidal siguen en Spotify (mismo ISRC) aunque se emparejaron distinto; no se tocan" % siguen)
+    if out:
+        job.msg("  %d canción(es) están en Tidal pero ya no en Spotify" % len(out))
     return out
 
 

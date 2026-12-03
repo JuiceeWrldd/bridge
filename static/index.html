@@ -325,7 +325,7 @@ function seguirTrabajo(){
 $("#cancelar").onclick = () => api("/api/cancelar", {});
 
 // ---------------- paso 4
-function pintaRevision(abrir){
+function pintaRevision(){
   show("#paso4");
   $("#revision").innerHTML = analisis.playlists.map((p, pi) => {
     const c = p.conteo;
@@ -386,65 +386,89 @@ function pintaRevision(abrir){
     document.querySelectorAll(`#tb-${pi} tr`).forEach(tr => tr.classList.toggle("oculto",
       !!f && (f === "nuevas" ? (tr.dataset.ya === "1" || tr.dataset.color === "rojo") : tr.dataset.color !== f)));
   });
-  enlazaSobrantes();
+  $("#revision").querySelectorAll(".sob-wrap").forEach(w => enlazaSobrantes(w.dataset.p));
   resumenCrear();
-  if(abrir !== undefined){
-    const d = $("#revision").querySelectorAll("details.revision")[abrir]; if(d) d.open = true;
-    const b = $(`.ver-sobra[data-p="${abrir}"]`); if(b) b.click();
-  } else $("#paso4").scrollIntoView({behavior:"smooth"});
+  $("#paso4").scrollIntoView({behavior:"smooth"});
 }
 // ---------------- canciones que están en Tidal pero ya no en Spotify
-function panelSobrantes(p, pi){
+// El panel va en su propio contenedor para poder redibujarlo solo a él, sin perder lo que
+// la persona eligió en el resto de la revisión (destino, nombre, pública, filtros).
+function panelSobrantes(p, pi, abierto){
+  return `<div class="sob-wrap" data-p="${pi}">${contenidoSobrantes(p, pi, abierto)}</div>`;
+}
+function contenidoSobrantes(p, pi, abierto){
   const sob = p.vinculo.sobrantes || [];
   if(!sob.length) return `<div class="small muted">Nada que quitar: todo lo que hay en «${esc(p.vinculo.nombre)}» en Tidal sigue en Spotify.</div>`;
   const filas = sob.map((x, si) => `<tr>
-      <td><input type="checkbox" class="sob-chk" data-p="${pi}" data-s="${si}" ${x.borrable ? "checked" : "disabled title='Tidal no dio cómo quitarla'"}></td>
-      <td><div class="t">${esc(x.titulo)}${x.version ? ` <span class="a">(${esc(x.version)})</span>` : ""}</div><div class="a">${esc((x.artistas||[]).join(", "))}</div></td>
+      <td><input type="checkbox" class="sob-chk" data-p="${pi}" data-s="${si}" ${x.borrable ? "" : "disabled title='Tidal no dio cómo quitarla'"}></td>
+      <td><div class="t">${esc(x.titulo)}${x.version ? ` <span class="a">(${esc(x.version)})</span>` : ""}</div><div class="a">${esc((x.artistas||[]).join(", "))}</div>
+        ${x.sin_comprobar ? `<div class="motivo">Tidal no dio su código ISRC: no se pudo comprobar si sigue en Spotify con otra versión.</div>` : ""}</td>
       <td class="dur">${mmss(x.duracion)}</td></tr>`).join("");
-  return `<div class="sobra-linea"><button class="sec ver-sobra" data-p="${pi}">Ver las que ya no están en Spotify (${sob.length})</button></div>
-    <div class="sobra off" id="sobra-${pi}">
-      <p class="small muted" style="margin:0 0 8px">Están en «${esc(p.vinculo.nombre)}» en Tidal, pero ya no en esta playlist de Spotify. Marca las que quieras quitar de Tidal.
-      Ojo: si una canción salió en rojo arriba, puede que aquí esté en otra versión; revísala antes de quitarla.</p>
+  return `<div class="sobra-linea"><button class="sec ver-sobra" data-p="${pi}">${abierto ? "Ocultar" : "Ver"} las que ya no están en Spotify (${sob.length})</button></div>
+    <div class="sobra ${abierto ? "" : "off"}" id="sobra-${pi}">
+      <p class="small muted" style="margin:0 0 8px">Están en «${esc(p.vinculo.nombre)}» en Tidal, pero ya no en esta playlist de Spotify. Ninguna va marcada: marca las que quieras quitar de Tidal.
+      Las que siguen en Spotify con el mismo código ISRC no aparecen aquí aunque se hayan emparejado con otra versión.</p>
       <div class="fila small"><button class="sec sob-todas" data-p="${pi}">Todas</button><button class="sec sob-ninguna" data-p="${pi}">Ninguna</button></div>
       <table><tbody>${filas}</tbody></table>
-      <div class="fila" style="margin-top:10px" id="sob-acc-${pi}">
-        <span style="flex:1"></span><button class="peligro sob-quitar" data-p="${pi}">Quitar seleccionadas de Tidal</button>
-      </div>
+      <div class="fila" style="margin-top:10px" id="sob-acc-${pi}">${barraQuitar(pi)}</div>
     </div>`;
+}
+function barraQuitar(pi){
+  return `<span class="small muted" id="sob-n-${pi}"></span><span style="flex:1"></span><button class="peligro sob-quitar" data-p="${pi}" disabled>Quitar seleccionadas de Tidal</button>`;
 }
 function sobSel(pi){
   const sob = analisis.playlists[pi].vinculo.sobrantes;
   return [...document.querySelectorAll(`.sob-chk[data-p="${pi}"]:checked`)].map(i => sob[i.dataset.s]);
 }
-function enlazaSobrantes(){
-  $("#revision").querySelectorAll(".ver-sobra").forEach(b => b.onclick = () => {
-    const panel = $("#sobra-" + b.dataset.p); panel.classList.toggle("off");
-    b.textContent = (panel.classList.contains("off") ? "Ver" : "Ocultar") + b.textContent.replace(/^(Ver|Ocultar)/, "");
-  });
-  $("#revision").querySelectorAll(".sob-todas,.sob-ninguna").forEach(b => b.onclick = () =>
-    document.querySelectorAll(`.sob-chk[data-p="${b.dataset.p}"]:not(:disabled)`).forEach(i => i.checked = b.classList.contains("sob-todas")));
-  $("#revision").querySelectorAll(".sob-quitar").forEach(b => b.onclick = () => {
-    const pi = b.dataset.p, sel = sobSel(pi), v = analisis.playlists[pi].vinculo;
+function cuentaSob(pi){
+  const n = sobSel(pi).length, b = document.querySelector(`.sob-quitar[data-p="${pi}"]`), s = $("#sob-n-" + pi);
+  if(b) b.disabled = !n;
+  if(s) s.textContent = n ? `${n} ${n === 1 ? "marcada" : "marcadas"}` : "";
+}
+function enlazaQuitar(pi){
+  const b = document.querySelector(`.sob-quitar[data-p="${pi}"]`); if(!b) return;
+  b.onclick = () => {
+    const sel = sobSel(pi), v = analisis.playlists[pi].vinculo;
     if(!sel.length) return;
     const acc = $("#sob-acc-" + pi);
     acc.innerHTML = `<span class="small">¿Quitar <b>${sel.length}</b> ${sel.length === 1 ? "canción" : "canciones"} de «${esc(v.nombre)}» en Tidal? En Spotify no cambia nada.</span>
       <span style="flex:1"></span><button class="sec sob-no">Cancelar</button><button class="peligro sob-si">Sí, quitar</button>`;
-    acc.querySelector(".sob-no").onclick = () => pintaRevision(pi);
+    // Cancelar solo devuelve la barra: lo marcado y el resto de la revisión quedan como estaban
+    acc.querySelector(".sob-no").onclick = () => { acc.innerHTML = barraQuitar(pi); enlazaQuitar(pi); cuentaSob(pi); };
     acc.querySelector(".sob-si").onclick = async () => {
       try{
         await api("/api/borrar", {destino: v.tidal_id, nombre: v.nombre, items: sel.map(x => ({id: x.id, item_id: x.item_id}))});
         seguirTrabajo(); $("#paso3").scrollIntoView({behavior:"smooth"});
-      }catch(e){ alerta(e.message); }
+      }catch(e){ alerta(e.message); acc.innerHTML = barraQuitar(pi); enlazaQuitar(pi); cuentaSob(pi); }
     };
+  };
+}
+function enlazaSobrantes(pi){
+  const w = document.querySelector(`.sob-wrap[data-p="${pi}"]`); if(!w) return;
+  const ver = w.querySelector(".ver-sobra");
+  if(ver) ver.onclick = () => {
+    const panel = $("#sobra-" + pi); panel.classList.toggle("off");
+    ver.textContent = (panel.classList.contains("off") ? "Ver" : "Ocultar") + ver.textContent.replace(/^(Ver|Ocultar)/, "");
+  };
+  w.querySelectorAll(".sob-todas,.sob-ninguna").forEach(b => b.onclick = () => {
+    w.querySelectorAll(".sob-chk:not(:disabled)").forEach(i => i.checked = b.classList.contains("sob-todas"));
+    cuentaSob(pi);
   });
+  w.querySelectorAll(".sob-chk").forEach(i => i.onchange = () => cuentaSob(pi));
+  enlazaQuitar(pi);
+  cuentaSob(pi);
 }
 function pintaBorradas(r){
   const quitados = new Set(r.item_ids || []);
-  analisis.playlists.forEach(p => { if(p.vinculo && p.vinculo.tidal_id === r.destino)
-    p.vinculo.sobrantes = (p.vinculo.sobrantes || []).filter(x => !quitados.has(x.item_id)); });
-  pintaRevision();
+  analisis.playlists.forEach((p, pi) => {
+    if(!(p.vinculo && p.vinculo.tidal_id === r.destino)) return;
+    p.vinculo.sobrantes = (p.vinculo.sobrantes || []).filter(x => !quitados.has(x.item_id));
+    const w = document.querySelector(`.sob-wrap[data-p="${pi}"]`);
+    if(w){ w.innerHTML = contenidoSobrantes(p, pi, true); enlazaSobrantes(pi); }
+  });
   show("#paso5");
   $("#creadas").innerHTML = `<p><span class="t">${esc(r.nombre)}</span> — ${r.borradas} ${r.borradas === 1 ? "canción quitada" : "canciones quitadas"} en Tidal · <a href="${esc(r.url)}" target="_blank" rel="noopener">Abrir en Tidal</a></p>`;
+  $("#paso5").scrollIntoView({behavior:"smooth"});
 }
 
 function modoDe(pi){ const r = document.querySelector(`input[name="dest-${pi}"]:checked`); return r ? r.value : "nueva"; }
