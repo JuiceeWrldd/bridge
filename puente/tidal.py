@@ -1,0 +1,155 @@
+"""Búsqueda de canciones y creación de playlists en TIDAL (API oficial v2, formato JSON:API)."""
+import re
+import urllib.parse
+import uuid
+
+from . import http_util, storage
+from .oauth import OAuthClient
+
+API = "https://openapi.tidal.com/v2"
+JSONAPI = "application/vnd.api+json"
+ISRC_BATCH = 20
+ADD_BATCH = 20
+
+
+class Tidal(OAuthClient):
+    name = "tidal"
+    auth_url = "https://login.tidal.com/authorize"
+    token_url = "https://auth.tidal.com/v1/oauth2/token"
+    scopes = "user.read collection.read playlists.read playlists.write search.read"
+
+    def _call(self, method, path, params=None, body=None, idempotent_key=None):
+        headers = {
+            "Authorization": "Bearer " + self.access_token(),
+            "Accept": JSONAPI,
+        }
+        if body is not None:
+            headers["Content-Type"] = JSONAPI
+        if idempotent_key:
+            headers["Idempotency-Key"] = idempotent_key
+        return http_util.request(method, API + path, params=params, json_body=body,
+                                 headers=headers, min_interval=0.2)
+
+    # ---------- usuario ----------
+    def after_login(self):
+        tokens = storage.load_tokens(self.name) or {}
+        country = self.cfg.get("pais_por_defecto") or "CO"
+        user = {"id": tokens.get("user_id"), "nombre": "", "pais": country}
+        try:
+            me = self._call("GET", "/users/me") or {}
+            data = me.get("data") or {}
+            attrs = data.get("attributes") or {}
+            user["id"] = data.get("id") or user["id"]
+            user["nombre"] = attrs.get("username") or attrs.get("firstName") or attrs.get("email") or ""
+            user["pais"] = attrs.get("country") or country
+        except http_util.ApiError:
+            pass  # no es grave: seguimos con el país por defecto
+        tokens = storage.load_tokens(self.name) or {}
+        tokens["user"] = user
+        storage.save_tokens(self.name, tokens)
+
+    def user(self):
+        t = storage.load_tokens(self.name) or {}
+        return t.get("user") or {}
+
+    @property
+    def country(self):
+        return self.user().get("pais") or self.cfg.get("pais_por_defecto") or "CO"
+
+    # ---------- catálogo ----------
+    def tracks_by_isrc(self, isrcs):
+        """Devuelve {isrc: [canciones]} para hasta ISRC_BATCH códigos por llamada."""
+        found = {}
+        for i in range(0, len(isrcs), ISRC_BATCH):
+            chunk = isrcs[i:i + ISRC_BATCH]
+            resp = self._call("GET", "/tracks", params={
+                "countryCode": self.country,
+                "filter[isrc]": chunk,
+                "include": "artists",
+            }) or {}
+            for t in _parse_tracks(resp):
+                if t["isrc"]:
+                    found.setdefault(t["isrc"].upper(), []).append(t)
+        return found
+
+    def tracks_by_id(self, ids):
+        out = []
+        for i in range(0, len(ids), ISRC_BATCH):
+            resp = self._call("GET", "/tracks", params={
+                "countryCode": self.country,
+                "filter[id]": ids[i:i + ISRC_BATCH],
+                "include": "artists",
+            }) or {}
+            out.extend(_parse_tracks(resp))
+        order = {tid: n for n, tid in enumerate(ids)}
+        out.sort(key=lambda t: order.get(t["id"], 999))
+        return out
+
+    def search(self, query, limit=8):
+        path = "/searchResults/%s/relationships/tracks" % urllib.parse.quote(query, safe="")
+        resp = self._call("GET", path, params={"countryCode": self.country}) or {}
+        ids = [d["id"] for d in (resp.get("data") or []) if d.get("type") == "tracks"][:limit]
+        return self.tracks_by_id(ids) if ids else []
+
+    # ---------- playlists ----------
+    def create_playlist(self, name, description="", public=False):
+        body = {"data": {"type": "playlists", "attributes": {
+            "name": name[:200],
+            "description": (description or "")[:500],
+            "accessType": "PUBLIC" if public else "UNLISTED",
+        }}}
+        resp = self._call("POST", "/playlists", params={"countryCode": self.country},
+                          body=body, idempotent_key=str(uuid.uuid4())) or {}
+        return (resp.get("data") or {}).get("id")
+
+    def add_tracks(self, playlist_id, track_ids, on_progress=None):
+        done = 0
+        for i in range(0, len(track_ids), ADD_BATCH):
+            chunk = track_ids[i:i + ADD_BATCH]
+            body = {"data": [{"id": str(t), "type": "tracks"} for t in chunk]}
+            self._call("POST", "/playlists/%s/relationships/items" % playlist_id,
+                       params={"countryCode": self.country}, body=body,
+                       idempotent_key=str(uuid.uuid4()))
+            done += len(chunk)
+            if on_progress:
+                on_progress(done)
+        return done
+
+
+_DUR = re.compile(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?")
+
+
+def parse_duration(value):
+    if isinstance(value, (int, float)):
+        return int(value)
+    m = _DUR.fullmatch(value or "")
+    if not m:
+        return 0
+    d, h, mi, s = m.groups()
+    return int(d or 0) * 86400 + int(h or 0) * 3600 + int(mi or 0) * 60 + round(float(s or 0))
+
+
+def _parse_tracks(resp):
+    artists = {}
+    for inc in resp.get("included") or []:
+        if inc.get("type") == "artists":
+            artists[inc["id"]] = (inc.get("attributes") or {}).get("name", "")
+    data = resp.get("data") or []
+    if isinstance(data, dict):
+        data = [data]
+    out = []
+    for d in data:
+        if d.get("type") != "tracks":
+            continue
+        a = d.get("attributes") or {}
+        rel = ((d.get("relationships") or {}).get("artists") or {}).get("data") or []
+        out.append({
+            "id": d["id"],
+            "titulo": a.get("title", ""),
+            "version": a.get("version") or "",
+            "isrc": (a.get("isrc") or "").upper() or None,
+            "duracion": parse_duration(a.get("duration")),
+            "artistas": [artists.get(r.get("id"), "") for r in rel if artists.get(r.get("id"))],
+            "explicito": bool(a.get("explicit")),
+        })
+    return out

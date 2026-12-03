@@ -1,0 +1,108 @@
+# Puente · Spotify → Tidal
+
+Pasa tus playlists de Spotify a Tidal desde tu PC. No usa servidores de nadie: la app corre en tu computador (`http://127.0.0.1:8888`) y habla directo con Spotify y Tidal con tus propias credenciales.
+
+- **Spotify:** solo lectura. Puente nunca cambia nada en tu Spotify.
+- **Tidal:** solo crea playlists nuevas. No borra ni modifica las que ya tienes.
+- Tus sesiones quedan guardadas solo en la carpeta `data/` de la app.
+
+---
+
+## 1. Requisitos
+
+- **Python 3.9 o más nuevo.** Descárgalo de python.org y, al instalar, marca **"Add Python to PATH"**.
+- No hay que instalar nada más: Puente solo usa lo que trae Python.
+- Spotify Premium (desde 2026 Spotify lo exige para las apps de desarrollador).
+
+## 2. Crear la app en Spotify (5 minutos)
+
+1. Entra a <https://developer.spotify.com/dashboard> con tu cuenta y pulsa **Create app**.
+2. Nombre: `Puente`. Descripción: la que quieras.
+3. En **Redirect URIs** agrega exactamente:
+   `http://127.0.0.1:8888/callback/spotify`
+4. En "Which API/SDKs are you planning to use?" marca **Web API**. Acepta los términos y guarda.
+5. En **Settings** copia el **Client ID**. Puente no necesita el Client Secret de Spotify.
+6. En **User Management** agrega tu propio correo de Spotify (y el de hasta 4 personas más que vayan a usarla).
+
+## 3. Crear la app en Tidal (5 minutos)
+
+1. Entra a <https://developer.tidal.com>, inicia sesión con tu cuenta de Tidal y ve a **Dashboard → Create new app**.
+2. Copia el **Client ID** y el **Client Secret**.
+3. En la configuración de la app agrega esta **Redirect URI**:
+   `http://127.0.0.1:8888/callback/tidal`
+4. Si te pide elegir permisos (scopes), marca: `user.read`, `collection.read`, `playlists.read`, `playlists.write` y `search.read`.
+
+## 4. Configurar Puente
+
+1. Descomprime la carpeta donde quieras (por ejemplo, en el Escritorio).
+2. Haz doble clic en **`iniciar.bat`** una vez. Se crea el archivo `config.json`. Cierra la ventana.
+3. Abre `config.json` con el Bloc de notas y pega tus datos:
+
+```json
+{
+  "puerto": 8888,
+  "spotify": {
+    "client_id": "PEGA_AQUI_EL_CLIENT_ID_DE_SPOTIFY",
+    "redirect_uri": "http://127.0.0.1:8888/callback/spotify"
+  },
+  "tidal": {
+    "client_id": "PEGA_AQUI_EL_CLIENT_ID_DE_TIDAL",
+    "client_secret": "PEGA_AQUI_EL_CLIENT_SECRET_DE_TIDAL",
+    "redirect_uri": "http://127.0.0.1:8888/callback/tidal",
+    "pais_por_defecto": "CO"
+  }
+}
+```
+
+4. Guarda el archivo y vuelve a abrir **`iniciar.bat`**. Se abre el navegador con Puente.
+
+> `config.json` y la carpeta `data/` tienen tus claves y sesiones. No los subas a GitHub: el `.gitignore` ya los excluye.
+
+## 5. Usarla
+
+1. **Conecta** Spotify y Tidal. Cada botón te lleva a la página oficial de inicio de sesión.
+2. **Elige** las playlists. También aparece "Canciones que me gustan".
+3. **Analizar en Tidal**: Puente busca cada canción.
+   - Primero por **código ISRC**, el identificador único de cada grabación. Así la coincidencia es exacta.
+   - Si eso falla, busca por artista y título y compara la duración y el tipo de versión (en vivo, remix, acústica, cover…).
+4. **Revisa** el semáforo:
+   - 🟢 **Verde**: coincidencia segura.
+   - 🟡 **Amarillo**: probable. Ya va marcada; desmárcala si no es la que quieres.
+   - 🔴 **Rojo**: no se encontró algo confiable. Si aparece un candidato, puedes marcarlo a mano.
+
+   Puedes cambiar el nombre que tendrá en Tidal, hacerla pública y descargar en CSV la lista de canciones que no se pasaron.
+5. **Crear en Tidal**. Al final te da el enlace de cada playlist creada.
+
+Las canciones que ya emparejó quedan guardadas en `data/cache_tidal.json`, así que la segunda vez es mucho más rápido.
+
+## Límites conocidos
+
+- **Playlists de otros usuarios** (por ejemplo, las de Spotify como "Top 50"): desde 2026 Spotify solo deja leer playlists propias o colaborativas. Solución: en Spotify, cópiala a una playlist tuya y pasa esa.
+- **Archivos locales y podcasts** no existen en el catálogo de Tidal, así que se marcan en rojo.
+- **Canciones que no están en Tidal en Colombia** salen en rojo. Por eso conviene que tu cuenta de Tidal tenga el país correcto.
+- Las playlists se crean como **no listadas** (solo tú y quien tenga el enlace), a menos que marques "Pública".
+
+## Si algo falla
+
+| Mensaje | Qué hacer |
+|---|---|
+| `INVALID_CLIENT: Invalid redirect URI` (Spotify) | La redirect URI del Dashboard debe ser exactamente `http://127.0.0.1:8888/callback/spotify`, sin `/` al final. |
+| 403 al leer playlists en Spotify | Agrega tu correo en **User Management** del Dashboard y revisa que tu cuenta sea Premium. |
+| Error al conectar Tidal | Revisa la Client ID, el Secret y la redirect URI de Tidal. Si Tidal no acepta `127.0.0.1`, registra `http://localhost:8888/callback/tidal` y cambia lo mismo en `config.json`. |
+| `invalid_scope` (Tidal) | Activa en tu app de Tidal los permisos de la sección 3. |
+| "La sesión venció" | Pulsa Desconectar y vuelve a conectar. |
+| El puerto 8888 está ocupado | Cambia `"puerto"` en `config.json` y las dos redirect URIs (aquí y en los dashboards) al nuevo número. |
+
+## Estructura
+
+```
+iniciar.bat / iniciar.py   arranque
+puente/server.py           servidor local (solo escucha en 127.0.0.1)
+puente/spotify.py          lectura de Spotify
+puente/tidal.py            búsqueda y creación en Tidal (API oficial v2)
+puente/matcher.py          emparejamiento y semáforo
+puente/jobs.py             procesos en segundo plano
+static/index.html          la interfaz
+```
+
+Está preparada para agregar más plataformas (YouTube, Tidal → Spotify) como módulos nuevos.

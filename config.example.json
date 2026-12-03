@@ -1,0 +1,13 @@
+{
+  "puerto": 8888,
+  "spotify": {
+    "client_id": "",
+    "redirect_uri": "http://127.0.0.1:8888/callback/spotify"
+  },
+  "tidal": {
+    "client_id": "",
+    "client_secret": "",
+    "redirect_uri": "http://127.0.0.1:8888/callback/tidal",
+    "pais_por_defecto": "CO"
+  }
+}

@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puente · Spotify → Tidal</title>
+<style>
+  :root{
+    --bg:#f5f3ee; --card:#fff; --ink:#191919; --muted:#6b6b6b; --line:#e4e0d8;
+    --accent:#1d1d1d; --verde:#1e8e4e; --amarillo:#c98a0b; --rojo:#d1433a;
+    --verde-bg:#e7f5ec; --amarillo-bg:#fdf3dc; --rojo-bg:#fbe7e5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{padding:28px 32px 8px;max-width:1100px;margin:auto;display:flex;align-items:baseline;gap:14px}
+  header h1{font-size:28px;margin:0;letter-spacing:-.5px}
+  header .ruta{color:var(--muted)}
+  main{max-width:1100px;margin:auto;padding:8px 32px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin:16px 0}
+  h2{font-size:17px;margin:0 0 14px;display:flex;gap:10px;align-items:center}
+  h2 .num{width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:13px;display:inline-grid;place-items:center}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  button{font:inherit;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:9px;padding:8px 16px;cursor:pointer}
+  button.sec{background:#fff;color:var(--ink)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .fila{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .servicios{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .servicio{border:1px solid var(--line);border-radius:12px;padding:16px}
+  .servicio h3{margin:0 0 4px;font-size:16px}
+  .ok{color:var(--verde);font-weight:600} .no{color:var(--rojo);font-weight:600}
+  code{background:#f0ede6;padding:1px 6px;border-radius:5px;font-size:12.5px;word-break:break-all}
+  input[type=text]{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;min-width:240px}
+  .lista{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:12px}
+  .pl{display:flex;gap:12px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line)}
+  .pl:last-child{border-bottom:0}
+  .pl img,.pl .ph{width:40px;height:40px;border-radius:6px;object-fit:cover;background:#ece8df;flex:none}
+  .pl.bloq{opacity:.5}
+  .pl label{flex:1;cursor:pointer}
+  .barra{height:10px;background:#ece8df;border-radius:6px;overflow:hidden;margin:10px 0}
+  .barra div{height:100%;background:var(--ink);width:0;transition:width .3s}
+  .log{font:12px/1.5 ui-monospace,Consolas,monospace;background:#faf9f6;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:160px;overflow:auto;white-space:pre-wrap}
+  .chip{display:inline-block;padding:2px 10px;border-radius:20px;font-size:13px;font-weight:600}
+  .chip.verde{background:var(--verde-bg);color:var(--verde)}
+  .chip.amarillo{background:var(--amarillo-bg);color:var(--amarillo)}
+  .chip.rojo{background:var(--rojo-bg);color:var(--rojo)}
+  details.revision{border:1px solid var(--line);border-radius:12px;margin:12px 0;overflow:hidden}
+  details.revision summary{padding:14px 16px;cursor:pointer;display:flex;gap:12px;align-items:center;flex-wrap:wrap;list-style:none}
+  details.revision summary::-webkit-details-marker{display:none}
+  .cab{padding:0 16px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .filtros button{padding:4px 12px;font-size:13px}
+  .filtros button.act{background:var(--ink);color:#fff}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  td,th{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top;text-align:left}
+  th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  tr.verde td:first-child{box-shadow:inset 4px 0 var(--verde)}
+  tr.amarillo td:first-child{box-shadow:inset 4px 0 var(--amarillo)}
+  tr.rojo td:first-child{box-shadow:inset 4px 0 var(--rojo)}
+  .t{font-weight:600} .a{color:var(--muted)}
+  .motivo{font-size:12px;color:var(--muted)}
+  .dur{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .oculto{display:none!important}
+  .aviso{background:#fdf3dc;border:1px solid #f0d48a;border-radius:10px;padding:10px 14px;font-size:13.5px}
+  .error{background:var(--rojo-bg);border:1px solid #f0b4ae;border-radius:10px;padding:10px 14px;color:#8a1f18}
+  a{color:var(--ink)}
+  @media (max-width:760px){.servicios{grid-template-columns:1fr} header,main{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Puente</h1><span class="ruta">Spotify → Tidal · todo corre en tu PC</span>
+</header>
+<main>
+
+<section id="paso1">
+  <h2><span class="num">1</span> Conecta tus cuentas</h2>
+  <div class="servicios">
+    <div class="servicio" id="srv-spotify"></div>
+    <div class="servicio" id="srv-tidal"></div>
+  </div>
+</section>
+
+<section id="paso2" class="oculto">
+  <h2><span class="num">2</span> Elige qué playlists pasar</h2>
+  <div class="fila">
+    <input type="text" id="filtro" placeholder="Buscar playlist…">
+    <button class="sec" id="todas">Seleccionar todas</button>
+    <button class="sec" id="ninguna">Ninguna</button>
+    <span class="muted small" id="sel-count"></span>
+    <span style="flex:1"></span>
+    <button id="analizar" disabled>Analizar en Tidal</button>
+  </div>
+  <div class="lista" id="playlists"><div class="pl muted">Cargando…</div></div>
+  <p class="muted small">Las playlists de otros usuarios aparecen bloqueadas: desde 2026 Spotify solo deja leer playlists tuyas o colaborativas. Si quieres pasar una, primero cópiala a una playlist tuya en Spotify.</p>
+</section>
+
+<section id="paso3" class="oculto">
+  <h2><span class="num">3</span> <span id="fase">Trabajando…</span></h2>
+  <div class="barra"><div id="barra"></div></div>
+  <div class="fila"><span id="contador" class="muted small"></span><span style="flex:1"></span><button class="sec" id="cancelar">Cancelar</button></div>
+  <div id="err-trabajo"></div>
+  <div class="log" id="log"></div>
+</section>
+
+<section id="paso4" class="oculto">
+  <h2><span class="num">4</span> Revisa antes de crear</h2>
+  <p class="muted small">Verde: coincidencia segura. Amarillo: probable, revísala (ya va marcada; desmárcala si no es). Rojo: no se encontró algo confiable y no se agregará (si muestra un candidato, puedes marcarlo a mano). Puedes cambiar el nombre con el que quedará en Tidal.</p>
+  <div id="revision"></div>
+  <div class="fila" style="margin-top:14px">
+    <button class="sec" id="exportar">Descargar lista de no encontradas (CSV)</button>
+    <span style="flex:1"></span>
+    <span class="muted small" id="resumen-crear"></span>
+    <button id="crear">Crear en Tidal</button>
+  </div>
+</section>
+
+<section id="paso5" class="oculto">
+  <h2><span class="num">5</span> ¡Listo!</h2>
+  <div id="creadas"></div>
+  <p><button class="sec" id="otra">Pasar otras playlists</button></p>
+</section>
+
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mmss = s => s ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : "";
+const show = (id, on=true) => $(id).classList.toggle("oculto", !on);
+
+let estado = null, playlists = [], analisis = null, poll = null;
+
+async function api(path, body){
+  const opt = body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {};
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(data.error || ("Error " + r.status));
+  return data;
+}
+
+// ---------------- paso 1
+function pintaServicio(nombre, s, nota){
+  const el = $("#srv-" + nombre);
+  const titulo = nombre === "spotify" ? "Spotify" : "Tidal";
+  let html = `<h3>${titulo}</h3>`;
+  if(!s.configurado){
+    html += `<p class="no">Falta el Client ID</p><p class="small muted">Ábrelo en <code>config.json</code> y pega el Client ID de tu app de ${titulo}. La dirección de regreso (redirect URI) que debes registrar es:<br><code>${esc(s.redirect_uri)}</code></p>`;
+  } else if(!s.conectado){
+    html += `<p class="muted">Sin conectar</p><p><a href="/login/${nombre}"><button>Conectar ${titulo}</button></a></p><p class="small muted">${nota}</p>`;
+  } else {
+    const u = s.usuario || {};
+    html += `<p class="ok">Conectado${u.nombre ? " como " + esc(u.nombre) : ""}</p>`;
+    if(nombre === "tidal") html += `<p class="small muted">País del catálogo: ${esc(u.pais || "CO")}</p>`;
+    html += `<button class="sec" data-desc="${nombre}">Desconectar</button>`;
+  }
+  el.innerHTML = html;
+  const b = el.querySelector("[data-desc]");
+  if(b) b.onclick = async () => { await api("/api/desconectar", {servicio:nombre}); cargarEstado(); };
+}
+
+async function cargarEstado(){
+  estado = await api("/api/estado");
+  pintaServicio("spotify", estado.spotify, "Solo lectura: Puente nunca cambia nada en tu Spotify.");
+  pintaServicio("tidal", estado.tidal, "Puente solo crea playlists nuevas; no borra nada.");
+  const listos = estado.spotify.conectado && estado.tidal.conectado;
+  show("#paso2", listos);
+  if(listos && !playlists.length) cargarPlaylists();
+  const t = estado.trabajo;
+  if(t && !poll && !analisis){
+    if(t.estado === "corriendo") seguirTrabajo();
+    else if(t.tipo === "analizar" && t.estado === "listo"){
+      const full = await api("/api/trabajo");
+      if(full.resultado){ analisis = full.resultado; pintaRevision(); }
+    }
+  }
+}
+
+// ---------------- paso 2
+async function cargarPlaylists(){
+  try{
+    const r = await api("/api/spotify/playlists");
+    playlists = r.playlists;
+    pintaPlaylists();
+  }catch(e){
+    $("#playlists").innerHTML = `<div class="pl"><div class="error">${esc(e.message)}</div></div>`;
+  }
+}
+function pintaPlaylists(){
+  const f = $("#filtro").value.toLowerCase();
+  $("#playlists").innerHTML = playlists.map(p => {
+    const oculto = f && !p.nombre.toLowerCase().includes(f);
+    const img = p.imagen ? `<img src="${esc(p.imagen)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="ph"></div>`;
+    return `<div class="pl ${p.legible ? "" : "bloq"} ${oculto ? "oculto" : ""}">
+      <input type="checkbox" id="pl-${esc(p.id)}" value="${esc(p.id)}" ${p.legible ? "" : "disabled"}>
+      ${img}
+      <label for="pl-${esc(p.id)}"><div class="t">${esc(p.nombre)}</div>
+      <div class="small muted">${p.total ?? "?"} canciones · ${esc(p.duenio)}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}</div></label>
+    </div>`;
+  }).join("") || `<div class="pl muted">No encontré playlists.</div>`;
+  $("#playlists").querySelectorAll("input").forEach(i => i.onchange = contarSel);
+  contarSel();
+}
+function seleccionadas(){ return [...$("#playlists").querySelectorAll("input:checked")].map(i => i.value); }
+function contarSel(){
+  const n = seleccionadas().length;
+  $("#sel-count").textContent = n ? `${n} seleccionada${n>1?"s":""}` : "";
+  $("#analizar").disabled = !n;
+}
+$("#filtro").oninput = pintaPlaylists;
+$("#todas").onclick = () => { $("#playlists").querySelectorAll(".pl:not(.oculto) input:not(:disabled)").forEach(i => i.checked = true); contarSel(); };
+$("#ninguna").onclick = () => { $("#playlists").querySelectorAll("input").forEach(i => i.checked = false); contarSel(); };
+$("#analizar").onclick = async () => {
+  try{
+    await api("/api/analizar", {playlists: seleccionadas()});
+    analisis = null; show("#paso4", false); show("#paso5", false);
+    seguirTrabajo();
+  }catch(e){ alerta(e.message); }
+};
+
+// ---------------- paso 3
+function seguirTrabajo(){
+  show("#paso3"); show("#cancelar"); $("#err-trabajo").innerHTML = "";
+  $("#analizar").disabled = true; $("#crear").disabled = true;
+  clearInterval(poll);
+  poll = setInterval(async () => {
+    let t;
+    try{ t = await api("/api/trabajo"); }catch(e){ return; }
+    $("#fase").textContent = t.fase || "Trabajando…";
+    const pct = t.total ? Math.round(100 * t.hechas / t.total) : 5;
+    $("#barra").style.width = Math.min(100, pct) + "%";
+    $("#contador").textContent = t.total ? `${t.hechas} de ${t.total} canciones` : "";
+    $("#log").textContent = (t.log || []).join("\n");
+    $("#log").scrollTop = 1e6;
+    if(t.estado !== "corriendo"){
+      clearInterval(poll); poll = null; show("#cancelar", false);
+      $("#crear").disabled = false; contarSel();
+      if(t.estado === "error"){ $("#err-trabajo").innerHTML = `<div class="error">${esc(t.error)}</div>`; return; }
+      if(t.estado === "cancelado"){ $("#fase").textContent = "Cancelado"; return; }
+      $("#barra").style.width = "100%";
+      if(t.tipo === "analizar"){ analisis = t.resultado; $("#fase").textContent = "Análisis terminado"; pintaRevision(); }
+      else { $("#fase").textContent = "Playlists creadas"; pintaCreadas(t.resultado); }
+    }
+  }, 800);
+}
+$("#cancelar").onclick = () => api("/api/cancelar", {});
+
+// ---------------- paso 4
+function pintaRevision(){
+  show("#paso4");
+  $("#revision").innerHTML = analisis.playlists.map((p, pi) => {
+    const c = p.conteo;
+    const filas = p.canciones.map((x, ci) => {
+      const s = x.spotify, t = x.tidal;
+      const tidalHtml = t ? `<div class="t">${esc(t.titulo)}${t.version ? ` <span class="a">(${esc(t.version)})</span>` : ""}</div><div class="a">${esc((t.artistas||[]).join(", "))}</div>` : `<span class="a">—</span>`;
+      return `<tr class="${x.color}" data-color="${x.color}">
+        <td><input type="checkbox" data-p="${pi}" data-c="${ci}" ${x.incluir ? "checked" : ""} ${t ? "" : "disabled"}></td>
+        <td class="dur">${x.n + 1}</td>
+        <td><div class="t">${esc(s.titulo)}</div><div class="a">${esc((s.artistas||[]).join(", "))}</div></td>
+        <td class="dur">${mmss(s.duracion)}</td>
+        <td>${tidalHtml}<div class="motivo">${esc((x.motivos||[]).join(" · "))}</div></td>
+        <td class="dur">${t ? mmss(t.duracion) : ""}</td>
+      </tr>`;
+    }).join("");
+    return `<details class="revision" ${analisis.playlists.length === 1 ? "open" : ""}>
+      <summary><span class="t">${esc(p.nombre)}</span>
+        <span class="chip verde">${c.verde} verdes</span><span class="chip amarillo">${c.amarillo} amarillas</span><span class="chip rojo">${c.rojo} rojas</span>
+        <span class="muted small">(clic para ver canciones)</span></summary>
+      <div class="cab">
+        <label class="small"><input type="checkbox" class="crear-pl" data-p="${pi}" checked> Crear esta playlist</label>
+        <label class="small">Nombre en Tidal: <input type="text" class="nombre-pl" data-p="${pi}" value="${esc(p.nombre)}"></label>
+        <label class="small"><input type="checkbox" class="publica-pl" data-p="${pi}"> Pública</label>
+        <span class="filtros" data-p="${pi}">
+          <button class="sec act" data-f="">Todas</button><button class="sec" data-f="verde">Verdes</button><button class="sec" data-f="amarillo">Amarillas</button><button class="sec" data-f="rojo">Rojas</button>
+        </span>
+      </div>
+      <table><thead><tr><th></th><th>#</th><th>En Spotify</th><th></th><th>En Tidal</th><th></th></tr></thead><tbody id="tb-${pi}">${filas}</tbody></table>
+    </details>`;
+  }).join("");
+
+  $("#revision").querySelectorAll("tbody input[type=checkbox]").forEach(i => i.onchange = () => {
+    analisis.playlists[i.dataset.p].canciones[i.dataset.c].incluir = i.checked; resumenCrear();
+  });
+  $("#revision").querySelectorAll(".crear-pl").forEach(i => i.onchange = resumenCrear);
+  $("#revision").querySelectorAll(".filtros button").forEach(b => b.onclick = () => {
+    const pi = b.parentElement.dataset.p;
+    b.parentElement.querySelectorAll("button").forEach(x => x.classList.toggle("act", x === b));
+    document.querySelectorAll(`#tb-${pi} tr`).forEach(tr => tr.classList.toggle("oculto", !!b.dataset.f && tr.dataset.color !== b.dataset.f));
+  });
+  resumenCrear();
+  $("#paso4").scrollIntoView({behavior:"smooth"});
+}
+function aCrear(){
+  return analisis.playlists.map((p, pi) => {
+    if(!document.querySelector(`.crear-pl[data-p="${pi}"]`).checked) return null;
+    const ids = p.canciones.filter(x => x.incluir && x.tidal).map(x => x.tidal.id);
+    return {
+      nombre: document.querySelector(`.nombre-pl[data-p="${pi}"]`).value.trim() || p.nombre,
+      publica: document.querySelector(`.publica-pl[data-p="${pi}"]`).checked,
+      descripcion: "Pasada desde Spotify con Puente",
+      tidal_ids: ids,
+    };
+  }).filter(p => p && p.tidal_ids.length);
+}
+function resumenCrear(){
+  const l = aCrear(); const n = l.reduce((a, p) => a + p.tidal_ids.length, 0);
+  $("#resumen-crear").textContent = l.length ? `${l.length} playlist${l.length>1?"s":""}, ${n} canciones` : "Nada seleccionado";
+  $("#crear").disabled = !l.length || !!poll;
+}
+$("#crear").onclick = async () => {
+  try{ await api("/api/crear", {playlists: aCrear()}); seguirTrabajo(); $("#paso3").scrollIntoView({behavior:"smooth"}); }
+  catch(e){ alerta(e.message); }
+};
+$("#exportar").onclick = () => {
+  const rows = [["Playlist","#","Canción","Artistas","Álbum","ISRC","Motivo"]];
+  analisis.playlists.forEach(p => p.canciones.filter(x => !x.incluir).forEach(x =>
+    rows.push([p.nombre, x.n + 1, x.spotify.titulo, (x.spotify.artistas||[]).join(", "), x.spotify.album, x.spotify.isrc || "", (x.motivos||[]).join(" · ")])));
+  const csv = "﻿" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g,'""')}"`).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  a.download = "no_encontradas_en_tidal.csv"; a.click();
+};
+
+// ---------------- paso 5
+function pintaCreadas(r){
+  show("#paso5");
+  $("#creadas").innerHTML = (r.creadas || []).map(c =>
+    `<p><span class="t">${esc(c.nombre)}</span> — ${c.canciones} canciones${c.duplicadas ? ` (${c.duplicadas} repetidas omitidas)` : ""} · <a href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en Tidal</a></p>`).join("");
+  $("#paso5").scrollIntoView({behavior:"smooth"});
+}
+$("#otra").onclick = () => { analisis = null; ["#paso3","#paso4","#paso5"].forEach(id => show(id, false)); $("#ninguna").click(); window.scrollTo({top:0, behavior:"smooth"}); };
+
+function alerta(m){ $("#err-trabajo").innerHTML = `<div class="error">${esc(m)}</div>`; show("#paso3"); }
+
+cargarEstado().catch(e => document.querySelector("main").insertAdjacentHTML("afterbegin", `<div class="error">${esc(e.message)}</div>`));
+</script>
+</body>
+</html>
