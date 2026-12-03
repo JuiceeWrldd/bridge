@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import threading
+import time
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -74,6 +75,30 @@ def save_tokens(provider, tokens):
         else:
             allt[provider] = tokens
         _write_json(path, allt)
+
+
+# ---------- vínculos Spotify -> Tidal (para sincronizar) ----------
+def _links_path():
+    return os.path.join(DATA_DIR, "vinculos.json")
+
+
+def load_links():
+    with _lock:
+        return _read_json(_links_path(), {})
+
+
+def save_link(spotify_id, tidal_id, nombre):
+    with _lock:
+        links = _read_json(_links_path(), {})
+        links[spotify_id] = {"tidal_id": tidal_id, "nombre": nombre, "actualizado": time.strftime("%Y-%m-%d %H:%M")}
+        _write_json(_links_path(), links)
+
+
+def remove_link(spotify_id):
+    with _lock:
+        links = _read_json(_links_path(), {})
+        if links.pop(spotify_id, None) is not None:
+            _write_json(_links_path(), links)
 
 
 class MatchCache:

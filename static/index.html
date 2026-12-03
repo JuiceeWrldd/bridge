@@ -95,6 +95,14 @@
   dialog h3{margin:0 0 4px;font-size:22px}
   dialog ul{padding-left:18px;margin:10px 0} dialog li{margin:4px 0}
   .version{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:1px 9px;margin-left:6px;vertical-align:middle}
+  .vinc{color:var(--verde);font-weight:600}
+  tr.ya td{opacity:.5}
+  .chip.ya{background:var(--soft);color:var(--muted)}
+  .destino{display:flex;flex-direction:column;gap:8px;padding:4px 0 6px;width:100%}
+  .destino label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .destino .sub{margin-left:26px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .destino .sub.off{display:none}
+  .linea-filtros{display:flex;gap:12px;align-items:center;flex-wrap:wrap;width:100%}
   @media (max-width:760px){.servicios{grid-template-columns:1fr} header,main{padding-left:16px;padding-right:16px}}
 </style>
 </head>
@@ -122,6 +130,7 @@
     <input type="text" id="filtro" placeholder="Buscar playlist…">
     <button class="sec" id="todas">Seleccionar todas</button>
     <button class="sec" id="ninguna">Ninguna</button>
+    <button class="sec" id="vinculadas" title="Selecciona las playlists que ya pasaste antes, para agregar solo lo nuevo">Seleccionar vinculadas</button>
     <span class="muted small" id="sel-count"></span>
     <span style="flex:1"></span>
     <button id="analizar" disabled>Analizar en Tidal</button>
@@ -140,13 +149,13 @@
 
 <section id="paso4" class="oculto">
   <h2><span class="num">4</span> Revisa antes de crear</h2>
-  <p class="muted small">Verde: coincidencia segura. Amarillo: probable, revísala (ya va marcada; desmárcala si no es). Rojo: no se encontró algo confiable y no se agregará (si muestra un candidato, puedes marcarlo a mano). Puedes cambiar el nombre con el que quedará en Tidal.</p>
+  <p class="muted small">Verde: coincidencia segura. Amarillo: probable, revísala (ya va marcada; desmárcala si no es). Rojo: no se encontró algo confiable y no se agregará (si muestra un candidato, puedes marcarlo a mano). En gris: ya está en tu playlist de Tidal y no se repite.</p>
   <div id="revision"></div>
   <div class="fila" style="margin-top:14px">
     <button class="sec" id="exportar">Descargar lista de no encontradas (CSV)</button>
     <span style="flex:1"></span>
     <span class="muted small" id="resumen-crear"></span>
-    <button id="crear">Crear en Tidal</button>
+    <button id="crear">Pasar a Tidal</button>
   </div>
 </section>
 
@@ -248,7 +257,7 @@ function pintaPlaylists(){
       <input type="checkbox" id="pl-${esc(p.id)}" value="${esc(p.id)}" ${p.legible ? "" : "disabled"}>
       ${img}
       <label for="pl-${esc(p.id)}"><div class="t">${esc(p.nombre)}</div>
-      <div class="small muted">${p.total ?? "?"} canciones · ${esc(p.duenio)}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}</div></label>
+      <div class="small muted">${p.total ?? "?"} canciones · ${esc(p.duenio)}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}${p.vinculo ? ` · <span class="vinc">↔ vinculada con «${esc(p.vinculo.nombre)}» en Tidal</span>` : ""}</div></label>
     </div>`;
   }).join("") || `<div class="pl muted">No encontré playlists.</div>`;
   $("#playlists").querySelectorAll("input").forEach(i => i.onchange = contarSel);
@@ -262,6 +271,7 @@ function contarSel(){
 }
 $("#filtro").oninput = pintaPlaylists;
 $("#todas").onclick = () => { $("#playlists").querySelectorAll(".pl:not(.oculto) input:not(:disabled)").forEach(i => i.checked = true); contarSel(); };
+$("#vinculadas").onclick = () => { playlists.forEach(p => { const i = document.getElementById("pl-" + p.id); if(i && !i.disabled) i.checked = !!p.vinculo; }); contarSel(); };
 $("#ninguna").onclick = () => { $("#playlists").querySelectorAll("input").forEach(i => i.checked = false); contarSel(); };
 $("#analizar").onclick = async () => {
   try{
@@ -306,26 +316,37 @@ function pintaRevision(){
     const filas = p.canciones.map((x, ci) => {
       const s = x.spotify, t = x.tidal;
       const tidalHtml = t ? `<div class="t">${esc(t.titulo)}${t.version ? ` <span class="a">(${esc(t.version)})</span>` : ""}</div><div class="a">${esc((t.artistas||[]).join(", "))}</div>` : `<span class="a">—</span>`;
-      return `<tr class="${x.color}" data-color="${x.color}">
+      const ya = p.vinculo && x.ya_en_tidal;
+      const motivos = ya ? ["Ya está en la playlist de Tidal"] : (x.motivos||[]);
+      return `<tr class="${x.color}${ya ? " ya" : ""}" data-color="${x.color}" data-ya="${ya ? 1 : 0}">
         <td><input type="checkbox" data-p="${pi}" data-c="${ci}" ${x.incluir ? "checked" : ""} ${t ? "" : "disabled"}></td>
         <td class="dur">${x.n + 1}</td>
         <td><div class="t">${esc(s.titulo)}</div><div class="a">${esc((s.artistas||[]).join(", "))}</div></td>
         <td class="dur">${mmss(s.duracion)}</td>
-        <td>${tidalHtml}<div class="motivo">${esc((x.motivos||[]).join(" · "))}</div></td>
+        <td>${tidalHtml}<div class="motivo">${esc(motivos.join(" · "))}</div></td>
         <td class="dur">${t ? mmss(t.duracion) : ""}</td>
       </tr>`;
     }).join("");
     return `<details class="revision" ${analisis.playlists.length === 1 ? "open" : ""}>
       <summary><span class="t">${esc(p.nombre)}</span>
-        <span class="chip verde">${c.verde} verdes</span><span class="chip amarillo">${c.amarillo} amarillas</span><span class="chip rojo">${c.rojo} rojas</span>
+        <span class="chip verde">${c.verde} verdes</span><span class="chip amarillo">${c.amarillo} amarillas</span><span class="chip rojo">${c.rojo} rojas</span>${p.vinculo ? `<span class="chip ya">${c.ya || 0} ya en Tidal</span>` : ""}
         <span class="muted small">(clic para ver canciones)</span></summary>
       <div class="cab">
-        <label class="small"><input type="checkbox" class="crear-pl" data-p="${pi}" checked> Crear esta playlist</label>
-        <label class="small">Nombre en Tidal: <input type="text" class="nombre-pl" data-p="${pi}" value="${esc(p.nombre)}"></label>
-        <label class="small"><input type="checkbox" class="publica-pl" data-p="${pi}"> Pública</label>
-        <span class="filtros" data-p="${pi}">
-          <button class="sec act" data-f="">Todas</button><button class="sec" data-f="verde">Verdes</button><button class="sec" data-f="amarillo">Amarillas</button><button class="sec" data-f="rojo">Rojas</button>
-        </span>
+        <div class="destino small">
+          <label><input type="checkbox" class="crear-pl" data-p="${pi}" checked> <b>Pasar esta playlist</b></label>
+          ${p.vinculo ? `
+          <label><input type="radio" name="dest-${pi}" value="sync" checked data-p="${pi}"> Agregar solo las nuevas a <a href="${esc(p.vinculo.url)}" target="_blank" rel="noopener">«${esc(p.vinculo.nombre)}»</a> en Tidal</label>` : `
+          <label><input type="radio" name="dest-${pi}" value="link" data-p="${pi}"> Agregar a una playlist que ya tengo en Tidal</label>
+          <div class="sub off" data-sub="link-${pi}"><input type="text" class="enlace-pl" data-p="${pi}" placeholder="Pega el enlace de Tidal (Compartir → Copiar enlace)" style="min-width:360px"></div>`}
+          <label><input type="radio" name="dest-${pi}" value="nueva" ${p.vinculo ? "" : "checked"} data-p="${pi}"> Crear una playlist nueva</label>
+          <div class="sub ${p.vinculo ? "off" : ""}" data-sub="nueva-${pi}">
+            <span>Nombre: <input type="text" class="nombre-pl" data-p="${pi}" value="${esc(p.nombre)}"></span>
+            <label><input type="checkbox" class="publica-pl" data-p="${pi}"> Pública</label>
+          </div>
+        </div>
+        <div class="linea-filtros"><span class="filtros" data-p="${pi}">
+          <button class="sec act" data-f="">Todas</button>${p.vinculo ? `<button class="sec" data-f="nuevas">Nuevas</button>` : ""}<button class="sec" data-f="verde">Verdes</button><button class="sec" data-f="amarillo">Amarillas</button><button class="sec" data-f="rojo">Rojas</button>
+        </span></div>
       </div>
       <table><thead><tr><th></th><th>#</th><th>En Spotify</th><th></th><th>En Tidal</th><th></th></tr></thead><tbody id="tb-${pi}">${filas}</tbody></table>
     </details>`;
@@ -335,29 +356,49 @@ function pintaRevision(){
     analisis.playlists[i.dataset.p].canciones[i.dataset.c].incluir = i.checked; resumenCrear();
   });
   $("#revision").querySelectorAll(".crear-pl").forEach(i => i.onchange = resumenCrear);
+  $("#revision").querySelectorAll(".enlace-pl").forEach(i => i.oninput = resumenCrear);
+  $("#revision").querySelectorAll(".destino input[type=radio]").forEach(r => r.onchange = () => {
+    const pi = r.dataset.p;
+    document.querySelectorAll(`[data-sub$="-${pi}"]`).forEach(d => d.classList.toggle("off", d.dataset.sub !== `${r.value}-${pi}`));
+    resumenCrear();
+  });
   $("#revision").querySelectorAll(".filtros button").forEach(b => b.onclick = () => {
     const pi = b.parentElement.dataset.p;
     b.parentElement.querySelectorAll("button").forEach(x => x.classList.toggle("act", x === b));
-    document.querySelectorAll(`#tb-${pi} tr`).forEach(tr => tr.classList.toggle("oculto", !!b.dataset.f && tr.dataset.color !== b.dataset.f));
+    const f = b.dataset.f;
+    document.querySelectorAll(`#tb-${pi} tr`).forEach(tr => tr.classList.toggle("oculto",
+      !!f && (f === "nuevas" ? (tr.dataset.ya === "1" || tr.dataset.color === "rojo") : tr.dataset.color !== f)));
   });
   resumenCrear();
   $("#paso4").scrollIntoView({behavior:"smooth"});
 }
+function modoDe(pi){ const r = document.querySelector(`input[name="dest-${pi}"]:checked`); return r ? r.value : "nueva"; }
 function aCrear(){
   return analisis.playlists.map((p, pi) => {
     if(!document.querySelector(`.crear-pl[data-p="${pi}"]`).checked) return null;
-    const ids = p.canciones.filter(x => x.incluir && x.tidal).map(x => x.tidal.id);
-    return {
+    const modo = modoDe(pi);
+    let lista = p.canciones.filter(x => x.incluir && x.tidal);
+    if(modo === "sync") lista = lista.filter(x => !x.ya_en_tidal);
+    const out = {
+      spotify_id: p.id,
       nombre: document.querySelector(`.nombre-pl[data-p="${pi}"]`).value.trim() || p.nombre,
       publica: document.querySelector(`.publica-pl[data-p="${pi}"]`).checked,
       descripcion: "",
-      tidal_ids: ids,
+      tidal_ids: lista.map(x => x.tidal.id),
+      modo,
     };
-  }).filter(p => p && p.tidal_ids.length);
+    if(modo === "sync"){ out.destino = p.vinculo.tidal_id; out.nombre_destino = p.vinculo.nombre; }
+    if(modo === "link"){
+      out.destino = (document.querySelector(`.enlace-pl[data-p="${pi}"]`).value || "").trim();
+      if(!out.destino) return null;
+    }
+    return out;
+  }).filter(p => p && (p.tidal_ids.length || p.modo !== "nueva"));
 }
 function resumenCrear(){
   const l = aCrear(); const n = l.reduce((a, p) => a + p.tidal_ids.length, 0);
-  $("#resumen-crear").textContent = l.length ? `${l.length} playlist${l.length>1?"s":""}, ${n} canciones` : "Nada seleccionado";
+  const sync = l.filter(p => p.modo !== "nueva").length;
+  $("#resumen-crear").textContent = l.length ? `${l.length} playlist${l.length>1?"s":""}, ${n} canciones${sync ? " (las repetidas se omiten)" : ""}` : "Nada seleccionado";
   $("#crear").disabled = !l.length || !!poll;
 }
 $("#crear").onclick = async () => {
@@ -377,8 +418,13 @@ $("#exportar").onclick = () => {
 // ---------------- paso 5
 function pintaCreadas(r){
   show("#paso5");
-  $("#creadas").innerHTML = (r.creadas || []).map(c =>
-    `<p><span class="t">${esc(c.nombre)}</span> — ${c.canciones} canciones${c.duplicadas ? ` (${c.duplicadas} repetidas omitidas)` : ""} · <a href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en Tidal</a></p>`).join("");
+  $("#creadas").innerHTML = (r.creadas || []).map(c => {
+    const det = c.modo === "sincronizada"
+      ? (c.canciones ? `${c.canciones} canciones nuevas agregadas` : "ya estaba al día, no había nada nuevo") + (c.ya_estaban ? ` (${c.ya_estaban} ya estaban)` : "")
+      : `playlist nueva con ${c.canciones} canciones`;
+    return `<p><span class="t">${esc(c.nombre)}</span> — ${det}${c.duplicadas ? ` · ${c.duplicadas} repetidas omitidas` : ""} · <a href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en Tidal</a></p>`;
+  }).join("") + `<p class="small muted">Quedaron vinculadas: la próxima vez que las analices, Bridge solo agregará lo nuevo.</p>`;
+  playlists = []; cargarPlaylists();
   $("#paso5").scrollIntoView({behavior:"smooth"});
 }
 $("#otra").onclick = () => { analisis = null; ["#paso3","#paso4","#paso5"].forEach(id => show(id, false)); $("#ninguna").click(); window.scrollTo({top:0, behavior:"smooth"}); };

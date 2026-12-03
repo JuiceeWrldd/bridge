@@ -111,15 +111,43 @@ def start_analyze(spotify, tidal, playlist_ids, names):
                 if job.cancelar:
                     return
                 items.append(_match_one(src, n, tidal, cache, by_isrc, memo, job))
+            items = [dict(x) for x in items]  # copias: cada playlist marca lo suyo
             counts = {c: sum(1 for x in items if x["color"] == c) for c in (matcher.VERDE, matcher.AMARILLO, matcher.ROJO)}
-            result.append({"id": pid, "nombre": name, "canciones": items, "conteo": counts})
+            vinculo = _check_link(pid, name, tidal, items, job)
+            counts["ya"] = sum(1 for x in items if x.get("ya_en_tidal"))
+            result.append({"id": pid, "nombre": name, "canciones": items, "conteo": counts, "vinculo": vinculo})
             job.msg("«%s»: %d verdes, %d amarillas, %d rojas" % (
                 name, counts["verde"], counts["amarillo"], counts["rojo"]))
+            if vinculo:
+                nuevas = sum(1 for x in items if x["incluir"] and not x.get("ya_en_tidal"))
+                job.msg("  Vinculada con «%s» en Tidal: %d ya están, %d nuevas" % (vinculo["nombre"], counts["ya"], nuevas))
             cache.save()
         cache.save()
         job.resultado = {"playlists": result}
 
     return _run(job, work)
+
+
+def _check_link(pid, name, tidal, items, job):
+    """Si esta playlist ya se pasó antes, marca qué canciones ya están en la de Tidal."""
+    for x in items:
+        x["ya_en_tidal"] = False
+    link = storage.load_links().get(pid)
+    if not link:
+        return None
+    try:
+        existing = set(tidal.playlist_track_ids(link["tidal_id"]))
+    except ApiError as e:
+        if e.status == 404:
+            storage.remove_link(pid)
+            job.msg("  La playlist vinculada de «%s» ya no existe en Tidal; se creará una nueva." % name)
+            return None
+        job.msg("  No pude leer la playlist vinculada en Tidal (%s); al pasar se evitarán repetidas igual." % str(e)[:200])
+        existing = set()
+    for x in items:
+        x["ya_en_tidal"] = bool(x.get("tidal")) and str(x["tidal"]["id"]) in existing
+    return {"tidal_id": link["tidal_id"], "nombre": link.get("nombre") or name,
+            "url": "https://tidal.com/playlist/%s" % link["tidal_id"]}
 
 
 def _key(t):
@@ -201,12 +229,13 @@ def _match_one(src, n, tidal, cache, by_isrc, memo, job):
 
 # ------------------------------------------------------------------ crear
 def start_create(tidal, playlists):
-    """playlists: [{nombre, descripcion, publica, tidal_ids: [...]}]"""
+    """playlists: [{nombre, descripcion, publica, tidal_ids, spotify_id, destino}]
+    destino = id de una playlist de Tidal existente (sincronizar) o None (crear nueva)."""
     job = Job("crear")
 
     def work(job):
         job.total = sum(len(p["tidal_ids"]) for p in playlists)
-        job.fase = "Creando playlists en Tidal"
+        job.fase = "Pasando a Tidal"
         made = []
         for p in playlists:
             if job.cancelar:
@@ -218,19 +247,51 @@ def start_create(tidal, playlists):
                     continue
                 seen.add(tid)
                 ids.append(tid)
-            job.msg("Creando «%s» (%d canciones)…" % (p["nombre"], len(ids)))
-            new_id = tidal.create_playlist(p["nombre"], p.get("descripcion", ""), p.get("publica", False))
-            if not new_id:
-                raise ApiError(0, "Tidal no devolvió el id de la playlist nueva", "/playlists")
             base = job.hechas
+            destino = p.get("destino")
+            ya = 0
+            if destino:
+                job.msg("Sincronizando «%s» con su playlist de Tidal…" % p["nombre"])
+                try:
+                    existing = set(tidal.playlist_track_ids(destino))
+                except ApiError as e:
+                    if e.status == 404:
+                        raise ApiError(404, "La playlist de Tidal a la que querías agregar ya no existe "
+                                            "o el enlace no es tuyo. Elige «Crear una playlist nueva».", destino)
+                    raise
+                nuevas = [t for t in ids if t not in existing]
+                ya = len(ids) - len(nuevas)
+                ids = nuevas
+                playlist_id = destino
+                nombre_tidal = p.get("nombre_destino") or ""
+                if not nombre_tidal:
+                    try:
+                        nombre_tidal = tidal.playlist_name(destino)
+                    except ApiError:
+                        nombre_tidal = p["nombre"]
+                modo = "sincronizada"
+            else:
+                job.msg("Creando «%s» (%d canciones)…" % (p["nombre"], len(ids)))
+                playlist_id = tidal.create_playlist(p["nombre"], p.get("descripcion", ""), p.get("publica", False))
+                if not playlist_id:
+                    raise ApiError(0, "Tidal no devolvió el id de la playlist nueva", "/playlists")
+                nombre_tidal = p["nombre"]
+                modo = "creada"
 
             def prog(done, base=base):
                 job.hechas = base + done
-            tidal.add_tracks(new_id, ids, on_progress=prog)
+            if ids:
+                tidal.add_tracks(playlist_id, ids, on_progress=prog)
             job.hechas = base + len(p["tidal_ids"])
-            made.append({"nombre": p["nombre"], "id": new_id, "canciones": len(ids), "duplicadas": dupes,
-                         "url": "https://tidal.com/playlist/%s" % new_id})
-            job.msg("  Lista ✓ %s" % made[-1]["url"])
+            if p.get("spotify_id"):
+                storage.save_link(p["spotify_id"], playlist_id, nombre_tidal)
+            made.append({"nombre": nombre_tidal, "id": playlist_id, "modo": modo, "canciones": len(ids),
+                         "ya_estaban": ya, "duplicadas": dupes,
+                         "url": "https://tidal.com/playlist/%s" % playlist_id})
+            if modo == "sincronizada":
+                job.msg("  ✓ %d nuevas agregadas (%d ya estaban)" % (len(ids), ya))
+            else:
+                job.msg("  ✓ %s" % made[-1]["url"])
         job.resultado = {"creadas": made}
 
     return _run(job, work)

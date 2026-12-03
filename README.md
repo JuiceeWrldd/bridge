@@ -75,6 +75,18 @@ Pasa tus playlists de Spotify a Tidal desde tu PC. Hecho por [JuiceeWrldd](https
 
 Las canciones que ya emparejó quedan guardadas en `data/cache_tidal.json`, así que la segunda vez es mucho más rápido.
 
+## Sincronizar (agregar solo lo nuevo)
+
+Cada vez que pasas una playlist, Bridge recuerda a cuál de Tidal corresponde (en `data/vinculos.json`). En la lista aparece como **↔ vinculada**.
+
+1. Agrega canciones en Spotify cuando quieras.
+2. En Bridge pulsa **Seleccionar vinculadas** (o marca la que quieras) y **Analizar en Tidal**.
+3. Las que ya están en Tidal salen en gris; deja marcado **Agregar solo las nuevas** y pulsa **Pasar a Tidal**. Se agregan al final, sin repetir.
+
+¿Ya tenías una playlist en Tidal (por ejemplo, una que pasaste antes de esta versión)? En la revisión elige **Agregar a una playlist que ya tengo en Tidal** y pega su enlace (en Tidal: Compartir → Copiar enlace). Desde ahí queda vinculada.
+
+Por ahora sincronizar solo **agrega**: si borras una canción en Spotify, no se borra en Tidal.
+
 ## Límites conocidos
 
 - **Playlists de otros usuarios** (por ejemplo, las de Spotify como "Top 50"): desde 2026 Spotify solo deja leer playlists propias o colaborativas. Solución: en Spotify, cópiala a una playlist tuya y pasa esa.

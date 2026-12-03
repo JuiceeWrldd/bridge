@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import __version__, jobs, storage
 from .http_util import ApiError
 from .spotify import Spotify
+from . import tidal as tidal_mod
 from .tidal import Tidal
 
 STATIC = os.path.join(storage.BASE_DIR, "static")
@@ -122,6 +123,10 @@ def make_handler(app):
                 except ApiError as e:
                     return self._send(502, {"error": jobs._friendly(e)})
                 app.playlist_names = {p["id"]: p["nombre"] for p in pls}
+                links = storage.load_links()
+                for p in pls:
+                    link = links.get(p["id"])
+                    p["vinculo"] = {"nombre": link.get("nombre", ""), "tidal_id": link["tidal_id"]} if link else None
                 return self._send(200, {"playlists": pls})
             if path == "/api/trabajo":
                 return self._send(200, app.job.snapshot() if app.job else {"estado": "ninguno"})
@@ -153,12 +158,23 @@ def make_handler(app):
                 for p in body.get("playlists", []):
                     ids = [str(t) for t in p.get("tidal_ids", []) if t]
                     name = str(p.get("nombre") or "").strip()
-                    if ids and name:
+                    destino = None
+                    if p.get("destino"):
+                        destino = tidal_mod.playlist_id_from_text(str(p["destino"]))
+                        if not destino:
+                            return self._send(400, {"error": "El enlace de Tidal de «%s» no es válido. "
+                                                             "Cópialo desde Tidal con Compartir → Copiar enlace." % name})
+                    if name and (ids or destino):
                         pls.append({"nombre": name, "descripcion": str(p.get("descripcion") or ""),
-                                    "publica": bool(p.get("publica")), "tidal_ids": ids})
+                                    "publica": bool(p.get("publica")), "tidal_ids": ids,
+                                    "spotify_id": str(p.get("spotify_id") or "") or None,
+                                    "destino": destino, "nombre_destino": str(p.get("nombre_destino") or "")})
                 if not pls:
-                    return self._send(400, {"error": "No hay canciones para crear"})
+                    return self._send(400, {"error": "No hay canciones para pasar"})
                 app.job = jobs.start_create(app.tidal, pls)
+                return self._send(200, {"ok": True})
+            if path == "/api/desvincular":
+                storage.remove_link(str(body.get("spotify_id") or ""))
                 return self._send(200, {"ok": True})
             if path == "/api/cancelar":
                 if app.job:

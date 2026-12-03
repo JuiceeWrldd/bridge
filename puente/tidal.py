@@ -27,7 +27,13 @@ class Tidal(OAuthClient):
             headers["Content-Type"] = JSONAPI
         if idempotent_key:
             headers["Idempotency-Key"] = idempotent_key
-        return http_util.request(method, API + path, params=params, json_body=body,
+        if path.startswith("http"):
+            url = path
+        elif path.startswith("/v2/"):
+            url = "https://openapi.tidal.com" + path
+        else:
+            url = API + path
+        return http_util.request(method, url, params=params, json_body=body,
                                  headers=headers, min_interval=0.2)
 
     # ---------- usuario ----------
@@ -157,6 +163,32 @@ class Tidal(OAuthClient):
             if on_progress:
                 on_progress(done)
         return done
+
+    def playlist_name(self, playlist_id):
+        resp = self._call("GET", "/playlists/%s" % playlist_id, params={"countryCode": self.country}) or {}
+        return ((resp.get("data") or {}).get("attributes") or {}).get("name") or ""
+
+    def playlist_track_ids(self, playlist_id):
+        """Ids de las canciones que ya tiene una playlist de Tidal (recorre todas las páginas)."""
+        ids = []
+        path, params = "/playlists/%s/relationships/items" % playlist_id, {"countryCode": self.country}
+        seen_pages = 0
+        while path and seen_pages < 500:
+            resp = self._call("GET", path, params=params) or {}
+            ids.extend(str(d["id"]) for d in (resp.get("data") or []) if d.get("type") == "tracks")
+            nxt = (resp.get("links") or {}).get("next")
+            path, params = (nxt, None) if nxt else (None, None)
+            seen_pages += 1
+        return ids
+
+
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def playlist_id_from_text(text):
+    """Saca el id de un enlace de Tidal (tidal.com/playlist/<id>, listen.tidal.com/..., etc.)."""
+    m = _UUID.search(text or "")
+    return m.group(0).lower() if m else None
 
 
 _DUR = re.compile(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?")
