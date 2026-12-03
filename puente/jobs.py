@@ -74,7 +74,7 @@ def _friendly(e):
             return ("Spotify dice que a Bridge le falta un permiso para esta acción (403, Insufficient client scope). "
                     "Desconecta Spotify y vuelve a conectarlo; si sigue, mándale este mensaje a quien te ayuda "
                     "con Bridge. Detalle: %s" % e.body[:200])
-        if "/me/playlists" in (e.url or "") or "/items" in (e.url or ""):
+        if getattr(e, "escritura", False):
             return ("Spotify no dejó crear o cambiar la playlist (403). Desconecta y vuelve a conectar Spotify "
                     "para darle a Bridge el permiso de crear playlists. Si sigue, revisa que tu cuenta esté en "
                     "'User Management' del Dashboard de Spotify y que sea Premium. Detalle: %s" % e.body[:300])

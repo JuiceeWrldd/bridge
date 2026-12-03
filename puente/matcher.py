@@ -119,7 +119,11 @@ def score(src, cand):
     tags_src = version_tags(src["titulo"] + " " + src.get("album", ""))
     tags_cand = version_tags(cand["titulo"] + " " + cand.get("version", ""))
     # los covers a veces solo se delatan en el nombre del artista ("CoverZounds", "Tribute Band", "Karaoke Hits")
-    tags_cand |= version_tags(" ".join(cand.get("artistas") or [])) & {"cover", "karaoke"}
+    # Solo palabras completas: "Discovery" o "Coverdale" no son covers.
+    artistas_cand = strip_accents(" ".join(cand.get("artistas") or []).lower())
+    for tag in ("cover", "karaoke"):
+        if any(re.search(r"\b%s\b" % re.escape(w), artistas_cand) for w in VERSION_TAGS[tag]):
+            tags_cand.add(tag)
     extra = tags_cand - tags_src
     missing = tags_src - tags_cand
     if extra & {"cover", "karaoke"}:

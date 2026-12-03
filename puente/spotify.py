@@ -23,11 +23,15 @@ class Spotify(OAuthClient):
 
     def _call(self, method, path_or_url, params=None, body=None):
         url = path_or_url if path_or_url.startswith("http") else API + path_or_url
-        return http_util.request(
-            method, url, params=params, json_body=body,
-            headers={"Authorization": "Bearer " + self.access_token()},
-            min_interval=0.1,
-        )
+        try:
+            return http_util.request(
+                method, url, params=params, json_body=body,
+                headers={"Authorization": "Bearer " + self.access_token()},
+                min_interval=0.1,
+            )
+        except http_util.ApiError as e:
+            e.escritura = method != "GET"  # para explicar bien un 403 (leer vs. crear/cambiar)
+            raise
 
     def _get(self, path_or_url, params=None):
         return self._call("GET", path_or_url, params)
