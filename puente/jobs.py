@@ -154,9 +154,11 @@ def _match_one(src, n, tidal, cache, by_isrc, memo, job):
     else:
         best = None
         fallo = False
+        omitida = False
         for q in matcher.search_queries(src):
             if job.busqueda_fallas >= 3:
                 cands = []  # la búsqueda de Tidal no está respondiendo: solo se usa ISRC
+                omitida = True
             else:
                 try:
                     cands = tidal.search(q)
@@ -178,8 +180,11 @@ def _match_one(src, n, tidal, cache, by_isrc, memo, job):
             if color == matcher.VERDE:
                 break
         color, cand, sc, reasons = best
-        if fallo and not cand:
+        if not cand and fallo:
             reasons = ["La búsqueda por texto de Tidal dio error (ver registro del paso 3)"]
+        elif not cand and omitida:
+            reasons = ["No se buscó por texto: la búsqueda de Tidal falló varias veces seguidas "
+                       "(ver registro del paso 3). Puede que sí esté en Tidal."]
         if not src["isrc"]:
             reasons = ["Spotify no dio código ISRC"] + reasons
         item.update(color=color, tidal=cand, puntaje=round(sc, 2), motivos=reasons)
