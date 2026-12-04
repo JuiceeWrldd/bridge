@@ -44,12 +44,14 @@ destino y se agregan solo las que faltan (nunca se quitan las que sobran). Los v
 - Crear playlist: `POST /me/playlists`.
 - Solo se pueden leer playlists **propias o colaborativas**; las de otros usuarios dan 403.
 - La búsqueda devuelve **máximo 10 resultados**.
-- Pasar el país con `market` explícito (por ejemplo `CO`). **No usar `market=from_token`**: da 403 "Insufficient client scope".
+- Pasar el país con `market` explícito (el de la cuenta de Tidal, por ejemplo `US`). **No usar `market=from_token`**: da 403 "Insufficient client scope".
 - Escribir exige los permisos `playlist-modify-private` y `playlist-modify-public`. Las sesiones viejas no los tienen y hay que reconectar.
 
 ### Tidal (API v2, `https://openapi.tidal.com/v2`)
 - La búsqueda es `GET /searchResults?filter[query]=...&countryCode=..&include=tracks`. La forma vieja con el texto en la ruta da 400.
 - `GET /tracks?filter[id]=...` puede devolver menos canciones de las pedidas y dejar el resto en `links.next`: hay que seguir las páginas.
+- El país (`countryCode`) es el de la cuenta, leído de `/users/me` al conectar; si no viene, `tidal.PAIS_RESPALDO`.
+  No hay país configurable.
 - Algunas canciones dan 404 en `/tracks`, pero sí vienen dentro de la playlist con `include=items` en `/playlists/{id}/relationships/items`.
 
 ## Modo app (acceso directo)

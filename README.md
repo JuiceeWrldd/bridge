@@ -18,8 +18,8 @@ Hecho por [JuiceeWrldd](https://github.com/JuiceeWrldd) · Licencia [MIT](LICENS
 | Conectar Spotify y Tidal | Elegir playlists, vínculos y «Actualizar todas» |
 | ![Revisión con semáforo](docs/capturas/03-revision.png) | ![Buscar a mano](docs/capturas/04-buscar-a-mano.png) |
 | Revisión con semáforo verde / amarillo / rojo | «Buscar a mano» en una fila |
-| ![Resumen de Actualizar todas](docs/capturas/05-resumen.png) | ![App de escritorio en modo oscuro](docs/capturas/06-app-oscuro.png) |
-| Resumen por playlist | Ventana de escritorio, tema oscuro |
+| ![Resumen de Actualizar todas](docs/capturas/05-resumen.png) | ![Tema oscuro](docs/capturas/06-oscuro.png) |
+| Resumen por playlist | Tema oscuro |
 
 ## Características principales
 
@@ -128,8 +128,7 @@ Cómo instalarlo y usarlo, paso a paso.
   "tidal": {
     "client_id": "PEGA_AQUI_EL_CLIENT_ID_DE_TIDAL",
     "client_secret": "PEGA_AQUI_EL_CLIENT_SECRET_DE_TIDAL",
-    "redirect_uri": "http://127.0.0.1:8888/callback/tidal",
-    "pais_por_defecto": "CO"
+    "redirect_uri": "http://127.0.0.1:8888/callback/tidal"
   }
 }
 ```
@@ -216,7 +215,7 @@ En la lista cada vínculo muestra cuándo se actualizó por última vez: "↔ vi
 
 - **Playlists de otros usuarios** (por ejemplo, las de Spotify como "Top 50"): desde 2026 Spotify solo deja leer playlists propias o colaborativas. Solución: en Spotify, cópiala a una playlist tuya y pasa esa.
 - **Archivos locales y podcasts** no existen en el catálogo de Tidal, así que se marcan en rojo.
-- **Canciones que no están en Tidal en Colombia** salen en rojo. Por eso conviene que tu cuenta de Tidal tenga el país correcto.
+- **Canciones que no están en el catálogo de tu país** salen en rojo. Bridge usa el país de tu cuenta de Tidal (también para buscar en Spotify), así que conviene que esa cuenta tenga el país correcto.
 - Las playlists se crean como **no listadas** (solo tú y quien tenga el enlace), a menos que marques "Pública".
 
 ### Si algo falla

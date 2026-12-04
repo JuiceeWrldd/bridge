@@ -278,7 +278,7 @@ function pintaServicio(nombre, s, nota){
   } else {
     const u = s.usuario || {};
     html += `<p class="ok">Conectado${u.nombre ? " como " + esc(u.nombre) : ""}</p>`;
-    if(nombre === "tidal") html += `<p class="small muted">País del catálogo: ${esc(u.pais || "CO")}</p>`;
+    if(nombre === "tidal" && u.pais) html += `<p class="small muted">País del catálogo: ${esc(u.pais)}</p>`;
     html += `<button class="sec" data-desc="${nombre}">Desconectar</button>`;
   }
   el.innerHTML = html;
@@ -447,7 +447,7 @@ function pintaRevision(){
     const filas = p.canciones.map((x, ci) => filaHtml(p, pi, x, ci)).join("");
     return `<details class="revision" ${analisis.playlists.length === 1 ? "open" : ""}>
       <summary><span class="t">${esc(p.nombre)}</span>
-        <span class="chip verde">${c.verde} verdes</span><span class="chip amarillo">${c.amarillo} amarillas</span><span class="chip rojo">${c.rojo} rojas</span>${p.vinculo ? `<span class="chip ya">${c.ya || 0} ya en ${D()}</span>` : ""}
+        <span class="chip verde">${plural(c.verde, "verde", "verdes")}</span><span class="chip amarillo">${plural(c.amarillo, "amarilla", "amarillas")}</span><span class="chip rojo">${plural(c.rojo, "roja", "rojas")}</span>${p.vinculo ? `<span class="chip ya">${c.ya || 0} ya en ${D()}</span>` : ""}
         <span class="muted small">(clic para ver canciones)</span></summary>
       <div class="cab">
         <div class="destino small">

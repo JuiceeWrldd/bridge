@@ -1,6 +1,8 @@
 # Capturas
 
-Las capturas que muestra el README principal. Archivos esperados (PNG):
+Las capturas que muestra el README principal. Se hicieron con la interfaz real (`static/index.html`)
+y **datos de ejemplo inventados** (usuario «Demo», playlists y resultados ficticios): no salen datos
+de ninguna cuenta real.
 
 | Archivo | Qué muestra |
 |---|---|
@@ -9,6 +11,7 @@ Las capturas que muestra el README principal. Archivos esperados (PNG):
 | `03-revision.png` | Paso 4: revisión con el semáforo verde / amarillo / rojo |
 | `04-buscar-a-mano.png` | «Buscar a mano» abierto en una fila |
 | `05-resumen.png` | Resumen de «Actualizar todas» por playlist |
-| `06-app-oscuro.png` | La ventana de escritorio en tema oscuro |
+| `06-oscuro.png` | La interfaz en tema oscuro |
 
-Antes de subirlas, revisa que no se vean tu correo, tu nombre de usuario ni enlaces a tus playlists privadas.
+Si las reemplazas por capturas propias, revisa antes que no se vean tu correo, tu nombre de usuario
+ni enlaces a tus playlists privadas.

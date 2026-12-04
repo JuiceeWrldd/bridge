@@ -102,7 +102,7 @@ class Spotify(OAuthClient):
     # ---------- escribir (solo Tidal → Spotify) ----------
     def search_tracks(self, query, limit=10, market=None):
         # Desde 2026 el modo desarrollo de Spotify devuelve como máximo 10 resultados por búsqueda.
-        # El país va explícito (p. ej. "CO"): "from_token" exige un permiso extra (user-read-private)
+        # El país va explícito (el de tu cuenta de Tidal): "from_token" exige un permiso extra (user-read-private)
         # y Spotify responde 403 "Insufficient client scope".
         query = _q_spotify(query)
         if not query:

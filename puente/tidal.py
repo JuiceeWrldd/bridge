@@ -9,6 +9,7 @@ from .oauth import OAuthClient
 API = "https://openapi.tidal.com/v2"
 JSONAPI = "application/vnd.api+json"
 ISRC_BATCH = 20
+PAIS_RESPALDO = "US"  # solo si Tidal no dice el país de tu cuenta
 ADD_BATCH = 20
 
 
@@ -39,17 +40,16 @@ class Tidal(OAuthClient):
     # ---------- usuario ----------
     def after_login(self):
         tokens = storage.load_tokens(self.name) or {}
-        country = self.cfg.get("pais_por_defecto") or "CO"
-        user = {"id": tokens.get("user_id"), "nombre": "", "pais": country}
+        user = {"id": tokens.get("user_id"), "nombre": "", "pais": None}
         try:
             me = self._call("GET", "/users/me") or {}
             data = me.get("data") or {}
             attrs = data.get("attributes") or {}
             user["id"] = data.get("id") or user["id"]
             user["nombre"] = attrs.get("username") or attrs.get("firstName") or attrs.get("email") or ""
-            user["pais"] = attrs.get("country") or country
+            user["pais"] = attrs.get("country") or None
         except http_util.ApiError:
-            pass  # no es grave: seguimos con el país por defecto
+            pass  # no es grave: se usa PAIS_RESPALDO hasta la próxima conexión
         tokens = storage.load_tokens(self.name) or {}
         tokens["user"] = user
         storage.save_tokens(self.name, tokens)
@@ -60,7 +60,9 @@ class Tidal(OAuthClient):
 
     @property
     def country(self):
-        return self.user().get("pais") or self.cfg.get("pais_por_defecto") or "CO"
+        """El país del catálogo es el de tu cuenta de Tidal. La API siempre pide uno: si Tidal
+        no lo informó, se usa PAIS_RESPALDO."""
+        return self.user().get("pais") or PAIS_RESPALDO
 
     # ---------- catálogo ----------
     def tracks_by_isrc(self, isrcs):
@@ -100,7 +102,7 @@ class Tidal(OAuthClient):
                 pages += 1
         self.diagnostico = getattr(self, "diagnostico", {})
         for tid in [t for t in ids if str(t) not in vistos]:
-            # La API pública de Tidal a veces no tiene en el catálogo de tu país (CO) canciones que
+            # La API pública de Tidal a veces no tiene en el catálogo de tu país canciones que
             # la app sí reproduce. Para saber título, artista e ISRC basta pedirla en otro catálogo.
             resp, errores = None, []
             for pais in [self.country] + [p for p in ("US", "GB") if p != self.country]:
