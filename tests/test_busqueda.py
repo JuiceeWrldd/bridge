@@ -255,6 +255,24 @@ class TestEmparejamiento(unittest.TestCase):
                 color, *_ = matcher.classify_search(src, [cancion("Song", [falso])])
                 self.assertEqual(color, matcher.ROJO)
 
+    def test_origen_cover_no_se_empareja_con_la_original(self):
+        src = cancion("Hotel California (Cover)", ["Cover Nation"], 391)
+        color, *_ = matcher.classify_search(src, [cancion("Hotel California", ["Eagles"], 391)])
+        self.assertEqual(color, matcher.ROJO)
+        # desde YouTube el "cover" puede estar en cualquier parte del título del video
+        src = dict(cancion("Hotel California", ["Eagles"], 391), video={"titulo": "Eagles - Hotel California (piano cover)", "claro": True})
+        self.assertEqual(matcher.classify_search(src, [cancion("Hotel California", ["Eagles"], 391)])[0], matcher.ROJO)
+
+    def test_desde_youtube_verde_mas_estricto(self):
+        original = cancion("Shape of You", ["Ed Sheeran"], 234)
+        video = lambda dur, claro=True: dict(cancion("Shape of You", ["Ed Sheeran"], dur),  # noqa: E731
+                                             video={"titulo": "Ed Sheeran - Shape of You", "claro": claro})
+        self.assertEqual(self.color(video(234), original), matcher.VERDE)
+        self.assertEqual(self.color(video(238), original), matcher.AMARILLO)   # 4 s: sin video, sería verde
+        self.assertEqual(self.color(cancion("Shape of You", ["Ed Sheeran"], 238), original), matcher.VERDE)
+        self.assertEqual(self.color(video(234, claro=False), original), matcher.AMARILLO)
+        self.assertEqual(self.color(video(0), original), matcher.AMARILLO)
+
     def test_solo_artista(self):
         src = cancion("夜に駆ける", ["YOASOBI"], 261, isrc="JPXX01912345")
         romaji = cancion("Yoru ni Kakeru", ["YOASOBI"], 262)

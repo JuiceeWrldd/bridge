@@ -9,9 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, escritorio, jobs, storage
 from .http_util import ApiError
-from .plataformas import direcciones
+from .plataformas import PROXIMAMENTE, TITULOS, parejas, servicios
 from .spotify import Spotify
 from .tidal import Tidal
+from .youtube import YouTube
 
 STATIC = os.path.join(storage.BASE_DIR, "static")
 
@@ -22,9 +23,11 @@ class App:
         self.port = int(self.cfg.get("puerto", 8888))
         self.spotify = Spotify(self.cfg["spotify"])
         self.tidal = Tidal(self.cfg["tidal"])
+        self.youtube = YouTube(self.cfg["youtube"])
         self.job = None
-        self.dirs = direcciones(self.spotify, self.tidal)
-        self.playlist_names = {"s2t": {}, "t2s": {}}
+        self.dirs = parejas(self.spotify, self.tidal, self.youtube)
+        self.playlist_names = {d: {} for d in self.dirs}
+        self.totales = {d: {} for d in self.dirs}  # cuántos videos tiene cada playlist (para estimar el cupo)
         self.modo_app = False
         self.vigia = None  # solo en modo app: apaga el servidor al cerrar la ventana
 
@@ -32,21 +35,50 @@ class App:
         return bool(self.job and self.job.estado == "corriendo")
 
     def client(self, name):
-        return {"spotify": self.spotify, "tidal": self.tidal}.get(name)
+        return {"spotify": self.spotify, "tidal": self.tidal, "youtube": self.youtube}.get(name)
 
     def status(self):
         def info(c):
             return {"configurado": c.configured(), "conectado": c.connected(), "usuario": c.user() if c.connected() else None,
-                    "redirect_uri": c.redirect_uri}
+                    "redirect_uri": c.redirect_uri, "vencida": c.vencida()}
         sp = info(self.spotify)
         sp["puede_escribir"] = self.spotify.connected() and self.spotify.can_write()
+        yt = info(self.youtube)
+        yt["cuota"] = self.youtube.cuota.estado()
         return {
             "version": __version__,
             "modo_app": self.modo_app,
             "spotify": sp,
             "tidal": info(self.tidal),
+            "youtube": yt,
+            "direcciones": sorted(self.dirs),
+            "proximamente": PROXIMAMENTE,
             "trabajo": self.job.snapshot(with_result=False) if self.job else None,
         }
+
+    def falta_conectar(self, d):
+        """Texto de error si alguna de las dos plataformas de la dirección no está conectada (o None)."""
+        for nombre in servicios(d):
+            c = self.client(nombre)
+            if not c.connected():
+                t = TITULOS[nombre]
+                if c.vencida():
+                    return "La sesión de %s venció. Pulsa «Reconectar» en %s (paso 1)." % (t, t)
+                return "Conecta %s en el paso 1 para usar esta dirección." % t
+        return None
+
+    def falta_cupo(self, d, totales):
+        """Si la dirección lee de YouTube y el cupo de hoy no alcanza para leer esas playlists, el aviso."""
+        origen = self.dirs[d][0]
+        if not hasattr(origen, "costo"):
+            return None
+        necesita = sum(origen.costo(t) for t in totales)
+        est = self.youtube.cuota.estado()
+        if necesita <= est["restante"]:
+            return None
+        return ("Leer esas playlists de YouTube gasta unas %d unidades del cupo diario y hoy quedan %d de %d. "
+                "Elige menos playlists o espera a que Google renueve el cupo (a las %s de tu PC)."
+                % (necesita, est["restante"], est["limite"], est["renueva"]))
 
 
 def _vinculo(link):
@@ -118,16 +150,21 @@ def make_handler(app):
             path = parsed.path
             query = dict(urllib.parse.parse_qsl(parsed.query))
 
-            # los regresos de inicio de sesión pueden llegar por localhost o 127.0.0.1
+            # los regresos de inicio de sesión pueden llegar por localhost o 127.0.0.1.
+            # Google (YouTube) vuelve a la raíz, http://127.0.0.1:8888/?state=…&code=…
+            c = None
             if path.startswith("/callback/"):
-                provider = path.split("/")[2]
-                c = app.client(provider)
+                c = app.client(path.split("/")[2])
                 if not c:
                     return self._send(404, {"error": "no existe"})
+            elif path == "/" and query.get("state") and app.youtube.es_mi_estado(query["state"]):
+                c = app.youtube
+            if c:
+                titulo = getattr(c, "titulo", "") or c.name.capitalize()
                 try:
                     c.handle_callback(query)
                 except (ValueError, ApiError) as e:
-                    return self._page("No se pudo conectar %s" % provider.capitalize(), str(e))
+                    return self._page("No se pudo conectar %s" % titulo, getattr(e, "mensaje", None) or str(e))
                 return self._redirect("http://127.0.0.1:%d/" % app.port)
 
             if not self._host_ok():
@@ -143,23 +180,31 @@ def make_handler(app):
                 if not c:
                     return self._send(404, {"error": "no existe"})
                 if not c.configured():
-                    return self._page("Falta configurar", "Pon el Client ID de %s en config.json y reinicia la app." % c.name)
+                    que = "el Client ID y el Client secret" if c.name in ("youtube", "tidal") else "el Client ID"
+                    return self._page("Falta configurar", "Pon %s de %s en config.json y reinicia la app."
+                                      % (que, TITULOS.get(c.name, c.name)))
                 return self._redirect(c.login_url())
             if path == "/api/estado":
                 return self._send(200, app.status())
             if path == "/api/playlists":
                 d = query.get("dir", "s2t")
+                if d in PROXIMAMENTE:
+                    return self._send(400, {"error": PROXIMAMENTE[d]})
                 if d not in app.dirs:
                     return self._send(400, {"error": "dirección no válida"})
+                falta = app.falta_conectar(d)
+                if falta:
+                    return self._send(400, {"error": falta})
                 origen = app.dirs[d][0]
                 aviso = None
                 try:
                     pls = origen.playlists()
                 except ApiError as e:
-                    if d != "t2s":
+                    if not hasattr(origen, "info_por_enlace") or e.detener:
                         return self._send(502, {"error": jobs._friendly(e)})
-                    pls = []  # sin lista de Tidal igual se puede pegar el enlace de una playlist
-                    aviso = "No pude leer tu lista de playlists de Tidal (%s). Pega el enlace de la que quieras pasar." % str(e)[:160]
+                    pls = []  # sin la lista igual se puede pegar el enlace de una playlist
+                    aviso = ("No pude leer tu lista de playlists de %s (%s). Pega el enlace de la que quieras pasar."
+                             % (origen.nombre, jobs._friendly(e)[:160]))
                 # las que se pegaron por enlace en esta sesión siguen apareciendo
                 vistos = {p["id"] for p in pls}
                 for pid, extra in app.playlist_names[d].items():
@@ -168,6 +213,7 @@ def make_handler(app):
                 for p in pls:
                     if not isinstance(app.playlist_names[d].get(p["id"]), dict):
                         app.playlist_names[d][p["id"]] = p["nombre"]
+                    app.totales[d][p["id"]] = p.get("total")
                 links = storage.load_links(d)
                 for p in pls:
                     p["vinculo"] = _vinculo(links.get(p["id"]))
@@ -188,24 +234,35 @@ def make_handler(app):
             path = urllib.parse.urlparse(self.path).path
             busy = app.job and app.job.estado == "corriendo"
 
+            sin_direccion = path in ("/api/latido", "/api/adios", "/api/cerrar", "/api/cancelar", "/api/desconectar")
             d = body.get("direccion", "s2t")
-            if d not in app.dirs:
+            if d in PROXIMAMENTE and not sin_direccion:
+                return self._send(400, {"error": PROXIMAMENTE[d]})
+            if d not in app.dirs and not sin_direccion:
                 return self._send(400, {"error": "dirección no válida"})
-            origen, destino = app.dirs[d]
+            origen, destino = app.dirs.get(d) or app.dirs["s2t"]
+            if path in ("/api/playlist-por-enlace", "/api/buscar", "/api/analizar", "/api/actualizar-todas",
+                        "/api/crear", "/api/borrar"):
+                falta = app.falta_conectar(d)
+                if falta:
+                    return self._send(400, {"error": falta})
 
-            if path == "/api/playlist-por-enlace":  # solo Tidal → Spotify
-                if d != "t2s":
-                    return self._send(400, {"error": "Solo disponible para Tidal → Spotify"})
+            if path == "/api/playlist-por-enlace":  # orígenes que lo permiten: Tidal y YouTube
+                if not hasattr(origen, "info_por_enlace"):
+                    return self._send(400, {"error": "Con %s como origen, la lista ya trae todas tus playlists." % origen.nombre})
                 try:
                     info = origen.info_por_enlace(str(body.get("enlace") or ""))
                 except ApiError as e:
+                    if e.mensaje:
+                        return self._send(404 if e.status in (403, 404) else 400 if e.status == 400 else 502,
+                                          {"error": jobs._friendly(e)})
                     if e.status in (403, 404):
-                        return self._send(404, {"error": "No encontré esa playlist en Tidal, o no es pública ni tuya."})
+                        return self._send(404, {"error": "No encontré esa playlist en %s, o no es pública ni tuya." % origen.nombre})
                     return self._send(502, {"error": jobs._friendly(e)})
                 if not info:
-                    return self._send(400, {"error": "Ese no parece un enlace de playlist de Tidal. "
-                                                     "En Tidal: Compartir → Copiar enlace."})
+                    return self._send(400, {"error": origen.ayuda_enlace})
                 app.playlist_names[d][info["id"]] = info  # se recuerda con sus datos para la lista
+                app.totales[d][info["id"]] = info.get("total")
                 link = storage.load_links(d).get(info["id"])
                 info = dict(info, vinculo=_vinculo(link))
                 return self._send(200, {"playlist": info})
@@ -224,20 +281,27 @@ def make_handler(app):
                 ids = [i for i in body.get("playlists", []) if isinstance(i, str)]
                 if not ids:
                     return self._send(400, {"error": "Elige al menos una playlist"})
-                if d == "t2s" and not app.spotify.can_write():
+                if d.endswith("2s") and not app.spotify.can_write():
                     return self._send(400, {"error": "Para pasar a Spotify, Bridge necesita permiso para crear playlists. "
                                                      "Desconecta Spotify y vuelve a conectarlo (arriba, paso 1)."})
+                sin_cupo = app.falta_cupo(d, [app.totales[d].get(i) for i in ids])
+                if sin_cupo:
+                    return self._send(400, {"error": sin_cupo})
                 names = {k: (v["nombre"] if isinstance(v, dict) else v) for k, v in app.playlist_names[d].items()}
                 app.job = jobs.start_analyze(d, origen, destino, ids, names)
                 return self._send(200, {"ok": True})
             if path == "/api/actualizar-todas":
                 if busy:
                     return self._send(409, {"error": "Ya hay un proceso en curso"})
-                if not storage.load_links(d):
+                links = storage.load_links(d)
+                if not links:
                     return self._send(400, {"error": "No tienes playlists vinculadas en esta dirección"})
-                if d == "t2s" and not app.spotify.can_write():
+                if d.endswith("2s") and not app.spotify.can_write():
                     return self._send(400, {"error": "Para pasar a Spotify, Bridge necesita permiso para crear playlists. "
                                                      "Desconecta Spotify y vuelve a conectarlo (arriba, paso 1)."})
+                sin_cupo = app.falta_cupo(d, [app.totales[d].get(i) for i in links])
+                if sin_cupo:
+                    return self._send(400, {"error": sin_cupo})
                 names = {k: (v["nombre"] if isinstance(v, dict) else v) for k, v in app.playlist_names[d].items()}
                 app.job = jobs.start_update_all(d, origen, destino, names)
                 return self._send(200, {"ok": True})

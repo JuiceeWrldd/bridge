@@ -1,4 +1,4 @@
-"""Trabajos en segundo plano: analizar (emparejar), pasar y quitar canciones, en las dos direcciones."""
+"""Trabajos en segundo plano: analizar (emparejar), pasar y quitar canciones, para cualquier pareja de plataformas."""
 import re
 import threading
 from collections import Counter
@@ -62,6 +62,8 @@ def _run(job, fn):
 
 
 def _friendly(e):
+    if getattr(e, "mensaje", None):
+        return e.mensaje
     if e.status == 401:
         return "La sesión venció o no tiene permiso. Desconecta y vuelve a conectar. (%s)" % e.body[:200]
     if e.status == 403:
@@ -108,6 +110,9 @@ def start_analyze(direccion, origen, destino, playlist_ids, names):
             tracks = [_sano(t) for t in (origen.tracks(pid) or [])]
             sources.append((pid, name, tracks))
             job.msg("  %d elementos" % len(tracks))
+            no_disp = [t for t in tracks if t["tipo"] == "no_disponible"]
+            if no_disp:
+                job.msg("  %d no disponibles (privados o eliminados en %s): no se pueden pasar" % (len(no_disp), O))
             vacios = [t for t in tracks if t["tipo"] == "vacio"]
             if vacios:
                 job.msg("  %d sin datos de %s. Ejemplo: id %s → %s" % (
@@ -304,7 +309,7 @@ def _match_one_inseguro(src, n, origen, destino, cache, by_isrc, memo, job):
                            % (src.get("id"), src.get("motivo") or "sin detalle")]
         return item
     if src["tipo"] != "track":
-        item["motivos"] = ["No es una canción (podcast o elemento no disponible)"]
+        item["motivos"] = [src.get("motivo") or "No es una canción (podcast o elemento no disponible)"]
         return item
 
     key = _key(src)
@@ -366,7 +371,9 @@ def _match_one_inseguro(src, n, origen, destino, cache, by_isrc, memo, job):
             reasons = ["No se buscó por texto: la búsqueda de %s falló varias veces seguidas "
                        "(ver registro del paso 3). Puede que sí esté en %s." % (D, D)]
         reasons = [r.replace("{O}", O).replace("{D}", D) for r in reasons]
-        if not src["isrc"]:
+        if src.get("video"):
+            pass  # YouTube nunca tiene ISRC: ya se sabe, no hace falta decirlo en cada canción
+        elif not src["isrc"]:
             reasons = ["%s no dio código ISRC" % O] + reasons
         item.update(color=color, dst=cand, puntaje=round(sc, 2), motivos=reasons)
 
@@ -653,14 +660,14 @@ def _saltar(fila, texto, job):
 
 
 def _error_en_fila(fila, e, job):
-    """Anota el error de una playlist. Devuelve True si es de la sesión (401): las demás fallarían igual."""
+    """Anota el error de una playlist. Devuelve True si es de la sesión (401) o del cupo: las demás fallarían igual."""
     if isinstance(e, ApiError):
         texto = _friendly(e)
     else:
         texto = "Error inesperado (%s: %s)" % (type(e).__name__, str(e)[:200])
     fila.update(estado="error", mensaje=texto)
     job.msg("  ✗ «%s»: %s" % (fila["nombre"], texto[:300]))
-    return isinstance(e, ApiError) and e.status == 401
+    return isinstance(e, ApiError) and (e.status == 401 or bool(getattr(e, "detener", False)))
 
 
 def _actualizar_una(fila, tracks, existentes, origen, destino, cache, by_isrc, consultados, memo, revision, job):

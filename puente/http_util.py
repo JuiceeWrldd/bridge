@@ -11,10 +11,12 @@ import urllib.request
 
 
 class ApiError(Exception):
-    def __init__(self, status, body, url):
+    def __init__(self, status, body, url, mensaje=None, detener=False):
         self.status = status
         self.body = body or ""
         self.url = url
+        self.mensaje = mensaje   # texto ya listo para mostrarle a la persona (si lo hay)
+        self.detener = detener   # True: es de la cuenta o del cupo, no de una playlist; las demás fallarían igual
         super().__init__("HTTP %s en %s: %s" % (status, url.split("?")[0], self.body[:400]))
 
 

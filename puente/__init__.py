@@ -1,2 +1,2 @@
-"""Bridge: pasa playlists entre Spotify y Tidal, todo en tu PC."""
-__version__ = "1.6.0"
+"""Bridge: pasa playlists entre Spotify, Tidal y YouTube, todo en tu PC."""
+__version__ = "1.7.0"

@@ -8,5 +8,11 @@
     "client_id": "",
     "client_secret": "",
     "redirect_uri": "http://127.0.0.1:8888/callback/tidal"
+  },
+  "youtube": {
+    "client_id": "",
+    "client_secret": "",
+    "redirect_uri": "http://127.0.0.1:8888/",
+    "cupo_diario": 10000
   }
 }

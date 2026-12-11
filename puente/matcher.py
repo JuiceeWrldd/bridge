@@ -1,4 +1,4 @@
-"""Decide qué canción del destino corresponde a cada canción del origen (Spotify ⇄ Tidal).
+"""Decide qué canción del destino corresponde a cada canción del origen (Spotify, Tidal o YouTube).
 
 Los motivos usan {O} (origen) y {D} (destino); jobs.py los reemplaza por el nombre real.
 
@@ -7,6 +7,10 @@ Orden de intentos:
   2. Búsqueda por texto, de la consulta más precisa a la más amplia (ver search_plan), y puntaje
      por título, artista, duración y tipo de versión.
   3. Último recurso: buscar solo por el artista y elegir por ISRC o por duración (±3 s).
+
+Desde YouTube no hay ISRC: solo texto y duración, con reglas más estrictas (ver _verde_video):
+  verde solo si el puntaje es alto, la duración coincide (±3 s) y el título del video era claro
+  ("Artista - Canción" del mismo canal, o un canal "Artista - Topic"). Si no, a lo más amarilla.
 
 Semáforo:
   verde    = coincidencia segura
@@ -242,6 +246,9 @@ def score(src, cand):
     total = 0.5 * t + 0.32 * a + 0.18 * d
 
     tags_src = version_tags(_texto(src.get("titulo")) + " " + _texto(src.get("album")))
+    video = src.get("video") if isinstance(src.get("video"), dict) else None
+    if video:  # en YouTube el "cover" puede venir en cualquier parte del título del video
+        tags_src |= version_tags(video.get("titulo")) & {"cover", "karaoke"}
     tags_cand = version_tags(_texto(cand.get("titulo")) + " " + _texto(cand.get("version")))
     # los covers a veces solo se delatan en el nombre del artista ("Tribute Band", "Karaoke Hits")
     tags_cand |= version_tags(cand.get("artistas")) & {"cover", "karaoke"}
@@ -249,6 +256,8 @@ def score(src, cand):
     missing = tags_src - tags_cand
     if extra & {"cover", "karaoke"}:
         total = min(total, 0.55)  # un cover o karaoke nunca se marca solo
+    if missing & {"cover", "karaoke"}:
+        total = min(total, 0.55)  # el origen es un cover: la original no es la misma canción
     if extra:
         total -= 0.25
         reasons.append("En {D} parece versión distinta: " + ", ".join(sorted(extra)))
@@ -289,11 +298,36 @@ def classify_search(src, candidates):
             best, best_score, best_reasons = c, s, r
     if best is None:
         return ROJO, None, 0.0, ["No apareció en la búsqueda de {D}"]
+    if isinstance(src.get("video"), dict):
+        return _verde_video(src, best, best_score, best_reasons)
     if best_score >= 0.86 and not best_reasons:
         return VERDE, best, best_score, ["Encontrada por búsqueda (título, artista y duración coinciden)"]
     if best_score >= 0.6:
         return AMARILLO, best, best_score, best_reasons or ["Coincidencia probable, revísala"]
     return ROJO, best, best_score, (best_reasons or []) + ["El mejor resultado no es confiable"]
+
+
+UMBRAL_VIDEO = 0.92
+
+
+def _verde_video(src, best, best_score, best_reasons):
+    """Desde un video de YouTube (sin ISRC): verde solo con todo a favor; si algo falta, amarilla."""
+    if best_score < 0.6:
+        return ROJO, best, best_score, (best_reasons or []) + ["El mejor resultado no es confiable"]
+    d_src, d_cand = _segundos(src.get("duracion")), _segundos(best.get("duracion"))
+    claro = bool(src["video"].get("claro"))
+    if best_score >= UMBRAL_VIDEO and not best_reasons and d_src and d_cand and abs(d_src - d_cand) <= 3 and claro:
+        return VERDE, best, best_score, ["Encontrada por título, artista y duración (coinciden del todo)"]
+    motivos = list(best_reasons)
+    if not claro:
+        motivos.append("El título del video no dice con claridad artista y canción: revísala")
+    if d_src and d_cand and 3 < abs(d_src - d_cand) <= 5:
+        motivos.append("La duración difiere %d s (el video puede tener intro o final)" % abs(d_src - d_cand))
+    elif not (d_src and d_cand):
+        motivos.append("Sin duración para comparar")
+    if not motivos:
+        motivos = ["Coincidencia probable, revísala (desde YouTube se exige más para marcarla sola)"]
+    return AMARILLO, best, best_score, motivos
 
 
 def classify_artist_only(src, candidates):

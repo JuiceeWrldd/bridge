@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bridge · Spotify ⇄ Tidal</title>
+<title>Bridge · Spotify ⇄ Tidal ⇄ YouTube</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23191919'/%3E%3Cpath d='M10 40 Q32 14 54 40' stroke='%23fff' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3Cpath d='M10 44h44M20 31v13M32 27v17M44 31v13' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <script>
   // Tema: "claro", "oscuro" o "sistema" (sigue a Windows). Se recuerda en este navegador.
@@ -45,7 +45,7 @@
   button.sec{background:var(--card);color:var(--ink)}
   button:disabled{opacity:.4;cursor:not-allowed}
   .fila{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-  .servicios{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .servicios{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
   .servicio{border:1px solid var(--line);border-radius:12px;padding:16px}
   .servicio h3{margin:0 0 4px;font-size:16px}
   .ok{color:var(--verde);font-weight:600} .no{color:var(--rojo);font-weight:600}
@@ -111,10 +111,11 @@
   .sobra table td:first-child{width:28px}
   .sobra table td.dur{width:60px;text-align:right}
   button.peligro{background:var(--rojo);border-color:var(--rojo);color:#fff}
-  .dirs{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;background:var(--soft2);margin-bottom:14px}
-  .dirs button{background:none;border:0;color:var(--muted);padding:7px 16px;border-radius:8px;font-weight:600}
-  .dirs button.act{background:var(--ink);color:var(--on-ink)}
-  .dirs button:disabled{opacity:.5}
+  .dirs{display:inline-flex;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:6px 10px;gap:8px;background:var(--soft2);margin-bottom:14px;font-weight:600}
+  .dirs select{font:inherit;font-weight:600;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+  .dirs select:disabled{opacity:.5}
+  .dirs button{padding:5px 10px}
+  .cupo{margin:8px 0 10px}
   .pegar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
   .pegar input{flex:1;min-width:280px}
   .rep-lista{margin:6px 0 2px 14px;padding:8px 12px;border-left:3px solid var(--line);background:var(--soft2);border-radius:6px}
@@ -126,7 +127,7 @@
 </head>
 <body>
 <header>
-  <h1>Bridge</h1><span class="ruta">Spotify ⇄ Tidal · todo corre en tu PC</span>
+  <h1>Bridge</h1><span class="ruta">Spotify · Tidal · YouTube · todo corre en tu PC</span>
   <div class="acciones">
     <button class="icono" id="btn-tema" title="Cambiar tema"></button>
     <button class="icono" id="btn-acerca">Acerca de</button>
@@ -140,14 +141,16 @@
   <div class="servicios">
     <div class="servicio" id="srv-spotify"></div>
     <div class="servicio" id="srv-tidal"></div>
+    <div class="servicio" id="srv-youtube"></div>
   </div>
 </section>
 
 <section id="paso2" class="oculto">
   <h2><span class="num">2</span> Elige qué playlists pasar</h2>
   <div class="dirs" id="dirs">
-    <button data-dir="s2t">Spotify → Tidal</button>
-    <button data-dir="t2s">Tidal → Spotify</button>
+    <label>De <select id="dir-de" aria-label="Plataforma de origen"><option value="s">Spotify</option><option value="t">Tidal</option><option value="y">YouTube</option></select></label>
+    <button class="sec" id="dir-invertir" title="Invertir la dirección">⇄</button>
+    <label>a <select id="dir-a" aria-label="Plataforma de destino"><option value="s">Spotify</option><option value="t">Tidal</option><option value="y">YouTube</option></select></label>
   </div>
   <div id="aviso-dir"></div>
   <div class="fila">
@@ -162,7 +165,7 @@
   </div>
   <div class="lista" id="playlists"><div class="pl muted">Cargando…</div></div>
   <div class="pegar oculto" id="pegar">
-    <input type="text" id="pegar-enlace" placeholder="¿No aparece? Pega el enlace de una playlist de Tidal (Compartir → Copiar enlace)">
+    <input type="text" id="pegar-enlace" placeholder="¿No aparece? Pega el enlace de una playlist">
     <button class="sec" id="pegar-btn">Agregar a la lista</button>
   </div>
   <p class="muted small" id="nota-lista"></p>
@@ -211,16 +214,16 @@
 </div>
 <dialog id="acerca">
   <h3>Bridge <span class="version" id="ver-acerca"></span></h3>
-  <p class="muted" style="margin-top:0">Pasa tus playlists entre Spotify y Tidal, en las dos direcciones, desde tu propio PC.</p>
+  <p class="muted" style="margin-top:0">Pasa tus playlists entre Spotify y Tidal, en las dos direcciones, y de YouTube a cualquiera de los dos, desde tu propio PC.</p>
   <ul>
     <li><b>Privada:</b> corre solo en tu computador; no usa servidores de nadie.</li>
     <li><b>Segura:</b> solo crea playlists nuevas o agrega canciones; quitar canciones siempre pide tu confirmación.</li>
-    <li><b>Precisa:</b> empareja por código ISRC y, si no hay, por título, artista y duración.</li>
+    <li><b>Precisa:</b> empareja por código ISRC y, si no hay (como en YouTube), por título, artista y duración.</li>
     <li>Tus sesiones y claves quedan solo en la carpeta de la app.</li>
   </ul>
   <p>Hecho por <a href="https://github.com/JuiceeWrldd" target="_blank" rel="noopener">JuiceeWrldd</a> ·
      <a href="https://github.com/JuiceeWrldd/bridge" target="_blank" rel="noopener">Código en GitHub</a></p>
-  <p class="small muted">Usa las API oficiales de Spotify y TIDAL. No está afiliada a Spotify ni a TIDAL.</p>
+  <p class="small muted">Usa las API oficiales de Spotify, TIDAL y YouTube. No está afiliada a Spotify, TIDAL ni Google.</p>
   <form method="dialog" style="text-align:right;margin:0"><button>Cerrar</button></form>
 </dialog>
 <script>
@@ -230,33 +233,69 @@ const mmss = s => s ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : ""
 const show = (id, on=true) => $(id).classList.toggle("oculto", !on);
 
 let estado = null, playlists = [], analisis = null, poll = null, vinculadasTotal = 0;
-let DIR = "s2t";
-try { DIR = localStorage.getItem("bridge-dir") || "s2t"; } catch(e) {}
-const NOMBRES = {s2t: ["Spotify", "Tidal"], t2s: ["Tidal", "Spotify"]};
-const O = () => NOMBRES[DIR][0], D = () => NOMBRES[DIR][1];
+// Dirección = letra del origen + "2" + letra del destino: "s2t" Spotify → Tidal, "y2s" YouTube → Spotify...
+const LETRA = {s: "spotify", t: "tidal", y: "youtube"};
+const TIT = {spotify: "Spotify", tidal: "Tidal", youtube: "YouTube"};
+let DIR = "s2t", dirGuardada = null;
+try { dirGuardada = localStorage.getItem("bridge-dir"); } catch(e) {}
+const O = () => TIT[LETRA[DIR[0]]], D = () => TIT[LETRA[DIR[2]]];
+const disponibles = () => (estado && estado.direcciones) || ["s2t", "t2s"];
+const conectado = l => !!(estado && estado[LETRA[l]] && estado[LETRA[l]].conectado);
+// la dirección inicial: la que elegiste la última vez; si no, la primera con las dos plataformas conectadas
+function eligeDireccion(){
+  const ds = disponibles(), lista = d => conectado(d[0]) && conectado(d[2]);
+  const guardada = dirGuardada && ds.includes(dirGuardada) ? dirGuardada : null;
+  DIR = (guardada && lista(guardada) ? guardada : null) || ds.find(lista) || guardada || ds[0];
+  dirGuardada = DIR;
+}
 function pintaDireccion(){
-  document.querySelectorAll("#dirs button").forEach(b => { b.classList.toggle("act", b.dataset.dir === DIR); b.disabled = !!poll; });
+  const ds = disponibles(), prox = (estado && estado.proximamente) || {};
+  $("#dir-de").value = DIR[0]; $("#dir-a").value = DIR[2];
+  // nunca la misma plataforma en las dos listas; hacia YouTube aún no se puede (etapa 2)
+  $("#dir-de").querySelectorAll("option").forEach(o => o.disabled = o.value === DIR[2]);
+  $("#dir-a").querySelectorAll("option").forEach(o => {
+    const d = DIR[0] + "2" + o.value;
+    o.disabled = o.value === DIR[0] || !ds.includes(d);
+    o.textContent = TIT[LETRA[o.value]] + (prox[d] ? " (próximamente)" : "");
+  });
+  $("#dir-de").disabled = $("#dir-a").disabled = !!poll;
+  const inv = DIR[2] + "2" + DIR[0];
+  $("#dir-invertir").disabled = !!poll || !ds.includes(inv);
+  $("#dir-invertir").title = ds.includes(inv) ? `Invertir: de ${D()} a ${O()}` : (prox[inv] || "Esa dirección aún no está disponible");
   $("#analizar").textContent = `Analizar en ${D()}`;
   $("#crear").textContent = `Pasar a ${D()}`;
   $("#vinculadas").title = `Selecciona las playlists que ya pasaste a ${D()}, para agregar solo lo nuevo`;
   pintaActualizarTodas();
-  show("#pegar", DIR === "t2s");
-  $("#nota-lista").textContent = DIR === "s2t"
-    ? "Las playlists de otros usuarios aparecen bloqueadas: desde 2026 Spotify solo deja leer playlists tuyas o colaborativas. Si quieres pasar una, primero cópiala a una playlist tuya en Spotify."
-    : "Bridge crea las playlists en tu cuenta de Spotify (privadas, salvo que marques Pública) o agrega canciones a las que ya vinculaste. Nunca borra nada en Spotify.";
+  show("#pegar", DIR[0] === "t" || DIR[0] === "y");
+  $("#pegar-enlace").placeholder = DIR[0] === "y"
+    ? "¿No aparece? Pega el enlace de una playlist de YouTube o YouTube Music (Compartir → Copiar enlace)"
+    : "¿No aparece? Pega el enlace de una playlist de Tidal (Compartir → Copiar enlace)";
+  const notas = [];
+  if(DIR[0] === "s") notas.push("Las playlists de otros usuarios aparecen bloqueadas: desde 2026 Spotify solo deja leer playlists tuyas o colaborativas. Si quieres pasar una, primero cópiala a una playlist tuya en Spotify.");
+  if(DIR[0] === "y") notas.push(`YouTube no tiene códigos ISRC: Bridge saca artista y canción del título de cada video y los busca en ${D()} por texto y duración. Solo marca en verde lo que coincide del todo; los videos con títulos poco claros quedan en amarillo para que los revises. Los videos privados o eliminados no se pueden pasar. Las playlists guardadas de otras personas no salen en la lista: pega su enlace.`);
+  if(DIR[2] === "s") notas.push("Bridge crea las playlists en tu cuenta de Spotify (privadas, salvo que marques Pública) o agrega canciones a las que ya vinculaste. Nunca borra nada en Spotify.");
+  $("#nota-lista").textContent = notas.join(" ");
   $("#leyenda").textContent = `Verde: coincidencia segura. Amarillo: probable, revísala (ya va marcada; desmárcala si no es). Rojo: no se encontró algo confiable y no se agregará (si muestra un candidato, puedes marcarlo a mano). En gris: ya está en tu playlist de ${D()} y no se repite.`;
   const avisoEl = $("#aviso-dir");
-  avisoEl.innerHTML = (DIR === "t2s" && estado && estado.spotify.conectado && !estado.spotify.puede_escribir)
+  avisoEl.innerHTML = (DIR[2] === "s" && estado && estado.spotify.conectado && !estado.spotify.puede_escribir)
     ? `<div class="aviso" style="margin-bottom:12px">Para pasar canciones <b>a Spotify</b>, Bridge necesita permiso para crear playlists. Pulsa <b>Desconectar</b> en Spotify (paso 1) y vuelve a conectarlo; Spotify te pedirá aceptar el permiso nuevo.</div>`
     : "";
 }
-document.querySelectorAll("#dirs button").forEach(b => b.onclick = () => {
-  if(poll || b.dataset.dir === DIR) return;
-  DIR = b.dataset.dir;
+function cambiaDireccion(nueva){
+  if(poll || nueva === DIR || !disponibles().includes(nueva)){ pintaDireccion(); return; }
+  DIR = dirGuardada = nueva;
   try { localStorage.setItem("bridge-dir", DIR); } catch(e) {}
   analisis = null; ["#paso3","#paso4","#paso5"].forEach(id => show(id, false));
   playlists = []; vinculadasTotal = 0; $("#filtro").value = ""; pintaDireccion(); cargarPlaylists();
-});
+}
+$("#dir-de").onchange = () => {
+  const de = $("#dir-de").value;
+  // si con ese origen no se puede llegar al destino actual, se toma el primer destino posible
+  const a = disponibles().includes(de + "2" + DIR[2]) ? DIR[2] : (disponibles().find(d => d[0] === de) || "")[2];
+  if(a) cambiaDireccion(de + "2" + a); else pintaDireccion();
+};
+$("#dir-a").onchange = () => cambiaDireccion(DIR[0] + "2" + $("#dir-a").value);
+$("#dir-invertir").onclick = () => cambiaDireccion(DIR[2] + "2" + DIR[0]);
 
 async function api(path, body){
   const opt = body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {};
@@ -267,18 +306,26 @@ async function api(path, body){
 }
 
 // ---------------- paso 1
+const miles = n => Number(n || 0).toLocaleString("es-CO");
 function pintaServicio(nombre, s, nota){
   const el = $("#srv-" + nombre);
-  const titulo = nombre === "spotify" ? "Spotify" : "Tidal";
+  if(!s) return;
+  const titulo = TIT[nombre];
   let html = `<h3>${titulo}</h3>`;
-  if(!s.configurado){
+  if(!s.configurado && nombre === "youtube"){
+    html += `<p class="no">Faltan el Client ID y el Client secret</p><p class="small muted">Créalos gratis en Google Cloud Console (un cliente OAuth de tipo <b>App de escritorio</b>, con la «YouTube Data API v3» habilitada) y pégalos en la sección <code>"youtube"</code> de <code>config.json</code>. Luego reinicia Bridge. El README tiene la guía paso a paso.</p>`;
+  } else if(!s.configurado){
     html += `<p class="no">Falta el Client ID</p><p class="small muted">Ábrelo en <code>config.json</code> y pega el Client ID de tu app de ${titulo}. La dirección de regreso (redirect URI) que debes registrar es:<br><code>${esc(s.redirect_uri)}</code></p>`;
+  } else if(s.vencida){
+    html += `<p class="no">La sesión venció</p><p class="small muted">${nombre === "youtube" ? "Mientras tu app de Google Cloud esté en modo «Prueba», Google cierra la sesión cada 7 días. Es normal: solo hay que reconectar." : `${titulo} cerró la sesión. Vuelve a conectarte.`}</p>
+      <p><a href="/login/${nombre}"><button>Reconectar ${titulo}</button></a></p>`;
   } else if(!s.conectado){
     html += `<p class="muted">Sin conectar</p><p><a href="/login/${nombre}"><button>Conectar ${titulo}</button></a></p><p class="small muted">${nota}</p>`;
   } else {
     const u = s.usuario || {};
     html += `<p class="ok">Conectado${u.nombre ? " como " + esc(u.nombre) : ""}</p>`;
     if(nombre === "tidal" && u.pais) html += `<p class="small muted">País del catálogo: ${esc(u.pais)}</p>`;
+    if(nombre === "youtube" && s.cuota) html += cupoHtml(s.cuota);
     html += `<button class="sec" data-desc="${nombre}">Desconectar</button>`;
   }
   el.innerHTML = html;
@@ -286,16 +333,32 @@ function pintaServicio(nombre, s, nota){
   if(b) b.onclick = async () => { await api("/api/desconectar", {servicio:nombre}); cargarEstado(); };
 }
 
+function cupoHtml(c){
+  const linea = `Cupo usado hoy: <b>${miles(c.usado)} / ${miles(c.limite)}</b> unidades · se renueva a las ${esc(c.renueva)}`;
+  if(c.agotado) return `<div class="error small cupo">${linea}.<br>Se acabó el cupo de hoy: Bridge no puede leer YouTube hasta que Google lo renueve.</div>`;
+  if(c.poco) return `<div class="aviso small cupo">${linea}.<br>Queda poco cupo hoy (${miles(c.restante)} unidades). Leer una playlist gasta 2 unidades por cada 50 videos.</div>`;
+  return `<p class="small muted cupo" title="Google da 10.000 unidades al día por proyecto y las renueva a medianoche hora del Pacífico. Leer una playlist gasta 2 unidades por cada 50 videos.">${linea}</p>`;
+}
+// solo las tarjetas del paso 1 (p. ej. para ver el cupo y si la sesión venció al terminar un trabajo)
+function pintaTarjetas(){
+  pintaServicio("spotify", estado.spotify, "Bridge lee tus playlists. Solo escribe en Spotify cuando pasas algo a Spotify.");
+  pintaServicio("tidal", estado.tidal, "Bridge lee tus playlists. Solo escribe en Tidal cuando pasas algo a Tidal.");
+  pintaServicio("youtube", estado.youtube, "Bridge solo lee tus playlists de YouTube (también las de YouTube Music) para pasarlas a Spotify o Tidal. Nunca escribe en YouTube.");
+}
+async function refrescaTarjetas(){
+  try{ estado = await api("/api/estado"); pintaTarjetas(); pintaDireccion(); }catch(e){}
+}
 async function cargarEstado(){
   estado = await api("/api/estado");
-  pintaServicio("spotify", estado.spotify, "Bridge lee tus playlists. Solo escribe en Spotify cuando pasas algo de Tidal a Spotify.");
-  pintaServicio("tidal", estado.tidal, "Bridge lee tus playlists. Solo escribe en Tidal cuando pasas algo de Spotify a Tidal.");
+  if(!disponibles().includes(DIR) || dirGuardada === null || DIR !== dirGuardada) eligeDireccion();
+  pintaTarjetas();
   pintaDireccion();
-  const listos = estado.spotify.conectado && estado.tidal.conectado;
+  // con dos plataformas conectadas ya se puede pasar algo
+  const listos = ["spotify", "tidal", "youtube"].filter(n => estado[n] && estado[n].conectado).length >= 2;
   show("#paso2", listos);
   const t0 = estado.trabajo;
   if(listos && !playlists.length) cargarPlaylists();
-  if(t0 && t0.direccion && t0.direccion !== DIR && t0.estado === "corriendo"){ DIR = t0.direccion; pintaDireccion(); }
+  if(t0 && t0.direccion && t0.direccion !== DIR && t0.estado === "corriendo" && disponibles().includes(t0.direccion)){ DIR = dirGuardada = t0.direccion; pintaDireccion(); }
   const t = estado.trabajo;
   if(t && !poll && !analisis){
     if(t.estado === "corriendo") seguirTrabajo();
@@ -335,7 +398,7 @@ function pintaPlaylists(){
       <input type="checkbox" id="pl-${esc(p.id)}" value="${esc(p.id)}" ${p.legible ? "" : "disabled"}>
       ${img}
       <label for="pl-${esc(p.id)}"><div class="t">${esc(p.nombre)}</div>
-      <div class="small muted">${p.total ?? "?"} canciones${p.duenio ? " · " + esc(p.duenio) : ""}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}${p.pegada ? " · agregada por enlace" : ""}${p.vinculo ? ` · <span class="vinc">↔ vinculada con «${esc(p.vinculo.nombre)}» en ${D()}</span>${cuando(p.vinculo.actualizado) ? ` <span class="small muted">· actualizada ${cuando(p.vinculo.actualizado)}</span>` : ""} <button class="desv" data-id="${esc(p.id)}" title="Olvida el vínculo. No borra nada en Tidal ni en Spotify.">Desvincular</button>` : ""}</div></label>
+      <div class="small muted">${p.total ?? "?"} ${DIR[0] === "y" ? "videos" : "canciones"}${p.duenio ? " · " + esc(p.duenio) : ""}${p.legible ? "" : " · no se puede leer (es de otro usuario)"}${p.pegada ? " · agregada por enlace" : ""}${p.vinculo ? ` · <span class="vinc">↔ vinculada con «${esc(p.vinculo.nombre)}» en ${D()}</span>${cuando(p.vinculo.actualizado) ? ` <span class="small muted">· actualizada ${cuando(p.vinculo.actualizado)}</span>` : ""} <button class="desv" data-id="${esc(p.id)}" title="Olvida el vínculo. No borra nada en ninguna plataforma.">Desvincular</button>` : ""}</div></label>
     </div>`;
   }).join("") || `<div class="pl muted">No encontré playlists.</div>`;
   $("#playlists").querySelectorAll("input").forEach(i => i.onchange = contarSel);
@@ -420,6 +483,7 @@ function seguirTrabajo(){
     $("#log").scrollTop = 1e6;
     if(t.estado !== "corriendo"){
       clearInterval(poll); poll = null; show("#cancelar", false); pintaDireccion();
+      refrescaTarjetas();  // cupo de YouTube y sesiones vencidas
       $("#crear").disabled = false; contarSel();
       if(t.estado === "error"){ $("#err-trabajo").innerHTML = `<div class="error">${esc(t.error)}</div>`; return; }
       if(t.estado === "cancelado"){
@@ -542,12 +606,17 @@ function filaHtml(p, pi, x, ci){
   return `<tr class="${x.color}${ya ? " ya" : ""}" data-color="${x.color}" data-ya="${ya ? 1 : 0}" data-p="${pi}" data-c="${ci}">
     <td><input type="checkbox" data-p="${pi}" data-c="${ci}" ${x.incluir ? "checked" : ""} ${t ? "" : "disabled"}></td>
     <td class="dur">${x.n + 1}</td>
-    <td><div class="t">${esc(s.titulo)}</div><div class="a">${esc((s.artistas||[]).join(", "))}</div></td>
+    <td><div class="t">${esc(s.titulo)}</div><div class="a">${esc((s.artistas||[]).join(", "))}</div>${videoHtml(s)}</td>
     <td class="dur">${mmss(s.duracion)}</td>
     <td>${dstHtml}<div class="motivo">${esc(motivos.join(" · "))}</div>
       ${ya ? "" : `<button class="desv buscar-mano" title="Busca tú misma la canción en ${D()} y elige la correcta">${t ? "¿No es esta? Buscar otra" : "Buscar a mano"}</button>`}</td>
     <td class="dur">${t ? mmss(t.duracion) : ""}</td>
   </tr>`;
+}
+// desde YouTube: el título tal como está en el video, para comprobar lo que Bridge entendió
+function videoHtml(s){
+  const v = s && s.video; if(!v) return "";
+  return `<div class="motivo">▶ <a href="${esc(v.url)}" target="_blank" rel="noopener" title="Abrir el video en YouTube">${esc(v.titulo)}</a>${v.canal ? ` · ${esc(v.canal)}` : ""}</div>`;
 }
 function enlazaFila(tr){
   const pi = tr.dataset.p, ci = tr.dataset.c, x = analisis.playlists[pi].canciones[ci];
@@ -713,9 +782,9 @@ $("#crear").onclick = async () => {
   catch(e){ alerta(e.message); }
 };
 $("#exportar").onclick = () => {
-  const rows = [["Playlist","#","Canción","Artistas","Álbum","ISRC","Motivo"]];
+  const rows = [["Playlist","#","Canción","Artistas","Álbum","ISRC","Motivo","Video"]];
   analisis.playlists.forEach(p => {
-    const fila = (x, motivo) => [p.nombre, x.n + 1, x.src.titulo, (x.src.artistas||[]).join(", "), x.src.album, x.src.isrc || "", motivo];
+    const fila = (x, motivo) => [p.nombre, x.n + 1, x.src.titulo, (x.src.artistas||[]).join(", "), x.src.album, x.src.isrc || "", motivo, (x.src.video && x.src.video.url) || ""];
     const suyas = p.canciones.filter(x => !x.incluir).map(x => fila(x, (x.motivos||[]).join(" · ")));
     if(!p.permite){  // sin "Permitir repetidas", las repetidas se pasan una sola vez
       const primera = new Map();
@@ -757,13 +826,13 @@ function pintaActualizadas(r, cancelado){
       if(f.agregadas) partes.push(plural(f.agregadas, "agregada", "agregadas"));
       if(f.pendientes) partes.push(plural(f.pendientes, "pendiente de revisar", "pendientes de revisar"));
       if(!partes.length) partes.push("ya estaba al día");
-      if(f.no_disponibles) partes.push(`<span class="muted">${plural(f.no_disponibles, "no se puede pasar", "no se pueden pasar")} (archivo local, podcast o sin datos)</span>`);
+      if(f.no_disponibles) partes.push(`<span class="muted">${plural(f.no_disponibles, "no se puede pasar", "no se pueden pasar")} (${r.origen === "YouTube" ? "videos privados o eliminados" : "archivo local, podcast o sin datos"})</span>`);
       if(f.permite_repetidas) partes.push(`<span class="muted">con repetidas</span>`);
       det = partes.join(" · ") + ` · <a href="${esc(f.url)}" target="_blank" rel="noopener">Abrir en ${esc(r.destino)}</a>` + enlaceRepetidas(f.repetidas, f.duplicadas);
     } else {
       const etiqueta = {saltada: "saltada", error: "error", cancelada: "sin actualizar"}[f.estado] || f.estado;
       det = `<span class="no">${etiqueta}</span> — ${esc(f.mensaje)}`
-        + (f.estado === "saltada" ? ` <button class="desv olvidar" data-id="${esc(f.origen_id)}" title="Olvida el vínculo. No borra nada en Tidal ni en Spotify.">Desvincular</button>` : "");
+        + (f.estado === "saltada" ? ` <button class="desv olvidar" data-id="${esc(f.origen_id)}" title="Olvida el vínculo. No borra nada en ninguna plataforma.">Desvincular</button>` : "");
     }
     return `<p><span class="t">«${esc(f.nombre)}»</span>: ${det}</p>`;
   }).join("");

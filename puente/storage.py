@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -23,6 +24,13 @@ DEFAULT_CONFIG = {
         "client_id": "",
         "client_secret": "",
         "redirect_uri": "http://127.0.0.1:8888/callback/tidal",
+    },
+    "youtube": {
+        "client_id": "",
+        "client_secret": "",
+        # Google, en las apps de escritorio, acepta cualquier dirección 127.0.0.1 sin registrarla
+        "redirect_uri": "http://127.0.0.1:8888/",
+        "cupo_diario": 10000,
     },
 }
 
@@ -77,15 +85,29 @@ def save_tokens(provider, tokens):
 
 
 # ---------- vínculos para sincronizar ----------
-# Una playlist de origen recuerda su pareja en el destino. Un archivo por dirección:
-#   vinculos.json      Spotify -> Tidal  (nombre original, se mantiene por compatibilidad)
-#   vinculos_t2s.json  Tidal -> Spotify
+# Una playlist de origen recuerda su pareja en el destino. Un archivo por pareja de plataformas
+# (dirección = letra de origen + "2" + letra de destino; s = Spotify, t = Tidal, y = YouTube):
+#   vinculos_<dir>.json y cache_<dir>.json, p. ej. vinculos_y2s.json (YouTube -> Spotify).
+# Spotify <-> Tidal conservan los nombres de antes, así los vínculos y la caché que ya tenías siguen
+# funcionando sin mover nada:
 _LINK_FILES = {"s2t": "vinculos.json", "t2s": "vinculos_t2s.json"}
 _CACHE_FILES = {"s2t": "cache_tidal.json", "t2s": "cache_spotify.json"}
+_DIRECCION = re.compile(r"^([sty])2([sty])$")
+
+
+def direccion_valida(direccion):
+    m = _DIRECCION.match(str(direccion or ""))
+    return bool(m) and m.group(1) != m.group(2)
+
+
+def _archivo(direccion, legado, prefijo):
+    if not direccion_valida(direccion):
+        raise ValueError("Dirección no válida: %r" % (direccion,))
+    return os.path.join(DATA_DIR, legado.get(direccion) or "%s_%s.json" % (prefijo, direccion))
 
 
 def _links_path(direccion):
-    return os.path.join(DATA_DIR, _LINK_FILES[direccion])
+    return _archivo(direccion, _LINK_FILES, "vinculos")
 
 
 def load_links(direccion="s2t"):
@@ -122,10 +144,10 @@ def remove_link(direccion, origen_id):
 
 
 class MatchCache:
-    """Recuerda canciones ya emparejadas para no gastar búsquedas repitiendo (una por dirección)."""
+    """Recuerda canciones ya emparejadas para no gastar búsquedas repitiendo (una por pareja)."""
 
     def __init__(self, direccion="s2t"):
-        self.path = os.path.join(DATA_DIR, _CACHE_FILES[direccion])
+        self.path = _archivo(direccion, _CACHE_FILES, "cache")
         self.data = _read_json(self.path, {})
         self.lock = threading.Lock()
 
@@ -143,6 +165,17 @@ class MatchCache:
     def save(self):
         with self.lock:
             _write_json(self.path, self.data)
+
+
+def leer_json(nombre, default):
+    """Un archivo .json de data/ (para quien guarda algo propio, como la cuenta del cupo de YouTube)."""
+    with _lock:
+        return _read_json(os.path.join(DATA_DIR, nombre), default)
+
+
+def guardar_json(nombre, data):
+    with _lock:
+        _write_json(os.path.join(DATA_DIR, nombre), data)
 
 
 def pkce_pair():
